@@ -12,6 +12,7 @@ import { UpgradeError, openAuthorizedWebSocket } from '../shims/websockets'
 import { WorkerBackend, WorkerContext, WorkerWork } from './worker_backend'
 import { WebrtcBase } from './webrtc_base'
 import { MediaFrameOptions, MediaReader, predictionFrame } from './media'
+import { sourceOutputMembers } from './outputs'
 import { AssetUuidSource, FileSource, MediaStreamSource, MotionDetectConfig, PathSource, PipelineWarning, Pop, ProcessParams, ResultStream, Source, StreamSource, UrlSource, VideoMode, WorkerSession } from './worker_types'
 
 export const PIPELINE_PATH = '/api/v1/pipeline'
@@ -395,6 +396,8 @@ export class PipelineJob implements ResultStream {
         if (this.params.mediaCacheReencode !== undefined) {
             command['mediaCacheReencode'] = this.params.mediaCacheReencode
         }
+        // where the source's results go beside the socket, and the predictions the socket sends back (spec 027)
+        Object.assign(command, sourceOutputMembers(this.params))
         return command
     }
 

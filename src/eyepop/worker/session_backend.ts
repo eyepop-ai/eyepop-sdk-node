@@ -5,6 +5,8 @@ import { EndpointState, Session } from '../types'
 import { AbstractJob, LoadFromAssetUuidJob, LoadFromGroupJob, LoadFromJob, LoadMediaStreamJob, UploadGroupJob, UploadJob, UploadSource } from './jobs'
 import { resolvePath } from '../shims/local_file'
 import { TransientPopId } from './worker_options'
+import { SourceOutputError, hasSourceOutputs } from './outputs'
+import { RelayRefusedError } from './relay'
 import { WorkerBackend, WorkerContext, WorkerWork } from './worker_backend'
 import {
     AssetUuidSource,
@@ -13,6 +15,7 @@ import {
     MediaStreamSource,
     PathSource,
     Pop,
+    PredictionVersion,
     ProcessParams,
     ResultStream,
     Source,
@@ -125,6 +128,8 @@ export class SessionBackend implements WorkerBackend {
 
     private _pipeline: Pipeline | null = null
     private _pipelineCreatePromise: Promise<string> | null = null
+    // The start of a relayed pipeline in flight, which concurrent jobs share.
+    private _relayStart: Promise<void> | null = null
 
     // An upload ignores mediaCacheReencode; the endpoint says so once.
     private _warnedUploadReencode = false
@@ -135,6 +140,24 @@ export class SessionBackend implements WorkerBackend {
         if (params.mediaCacheReencode !== undefined && !this._warnedUploadReencode) {
             this._warnedUploadReencode = true
             this.ctx.logger.warn('mediaCacheReencode has no effect for an upload on a worker session; it applies to a url or an asset source')
+        }
+    }
+
+    /** A relayed pipeline predicts in version 4 only; every other pipeline of a worker session in the SDK's default. */
+    private predictionVersion(): PredictionVersion {
+        return this.ctx.options.relay ? PredictionVersion.V4 : DEFAULT_PREDICTION_VERSION
+    }
+
+    /**
+     * An instance's upload route has no source definition and takes no outputs or events; refuse them rather than
+     * drop them unsent.
+     */
+    private refuseUploadOutputs(params: ProcessParams): void {
+        if (hasSourceOutputs(params)) {
+            throw new SourceOutputError(
+                params.outputs?.length ? 'outputs' : 'events',
+                'are not taken by an upload on a worker session: set them on a url, asset, media stream or loadFromGroup source, or use pipeline mode',
+            )
         }
     }
 
@@ -149,7 +172,7 @@ export class SessionBackend implements WorkerBackend {
     }
 
     private async deleteOwnPipeline(): Promise<void> {
-        if (this.ctx.options.popId == TransientPopId.Transient && this._pipelineId) {
+        if ((this.ctx.options.popId == TransientPopId.Transient || this.ctx.options.relay) && this._pipelineId) {
             await this.deleteTransientPipeline(this._pipelineId)
         }
     }
@@ -203,6 +226,10 @@ export class SessionBackend implements WorkerBackend {
     }
 
     public async changePop(pop: Pop): Promise<void> {
+        if (this.ctx.options.relay) {
+            await this.changeRelayedPop(pop)
+            return
+        }
         if (this.ctx.options.popId == TransientPopId.Transient) {
             await this.changeTransientPop(pop)
             return
@@ -301,6 +328,7 @@ export class SessionBackend implements WorkerBackend {
     }
 
     private async uploadGroup(paths: string[], params: ProcessParams): Promise<ResultStream> {
+        this.refuseUploadOutputs(params)
         const client = this.ctx.client()
         const limit = this.ctx.limit()
         if (!this._baseUrl || !this._pipelineId || !client) {
@@ -315,7 +343,7 @@ export class SessionBackend implements WorkerBackend {
                     return { stream: streamSource.stream, mimeType: streamSource.mimeType }
                 }),
             )
-            return this.start(new UploadGroupJob(sources, params, async () => this.session(), client, this.ctx.requestLogger, DEFAULT_PREDICTION_VERSION))
+            return this.start(new UploadGroupJob(sources, params, async () => this.session(), client, this.ctx.requestLogger, this.predictionVersion()))
         } catch (e) {
             limit.release()
             throw e
@@ -323,6 +351,7 @@ export class SessionBackend implements WorkerBackend {
     }
 
     private async uploadStreamGroup(streams: Array<ReadableStream<Uint8Array> | Blob | BufferSource>, mimeTypes: string[] | undefined, params: ProcessParams): Promise<ResultStream> {
+        this.refuseUploadOutputs(params)
         const client = this.ctx.client()
         const limit = this.ctx.limit()
         if (!this._baseUrl || !this._pipelineId || !client) {
@@ -335,7 +364,7 @@ export class SessionBackend implements WorkerBackend {
                 stream,
                 mimeType: mimeTypes?.[i] ?? null,
             }))
-            return this.start(new UploadGroupJob(sources, params, async () => this.session(), client, this.ctx.requestLogger, DEFAULT_PREDICTION_VERSION))
+            return this.start(new UploadGroupJob(sources, params, async () => this.session(), client, this.ctx.requestLogger, this.predictionVersion()))
         } catch (e) {
             limit.release()
             throw e
@@ -351,7 +380,7 @@ export class SessionBackend implements WorkerBackend {
         await limit.acquire()
         try {
             this.ctx.updateState()
-            return this.start(new LoadFromGroupJob(urls, params, async () => this.session(), client, this.ctx.requestLogger, DEFAULT_PREDICTION_VERSION))
+            return this.start(new LoadFromGroupJob(urls, params, async () => this.session(), client, this.ctx.requestLogger, this.predictionVersion()))
         } catch (e) {
             limit.release()
             throw e
@@ -389,6 +418,7 @@ export class SessionBackend implements WorkerBackend {
     }
 
     private async uploadFile(source: FileSource, params: ProcessParams): Promise<ResultStream> {
+        this.refuseUploadOutputs(params)
         this.warnUploadReencode(params)
         return await this.startConnected(
             async client =>
@@ -402,22 +432,24 @@ export class SessionBackend implements WorkerBackend {
                     client,
                     this.ctx.requestLogger,
                     undefined,
-                    DEFAULT_PREDICTION_VERSION,
+                    this.predictionVersion(),
                 ),
             true,
         )
     }
 
     private async uploadStream(source: StreamSource, params: ProcessParams): Promise<ResultStream> {
+        this.refuseUploadOutputs(params)
         this.warnUploadReencode(params)
         return await this.startConnected(
             async client =>
-                new UploadJob(source.stream, source.mimeType, source.size, source.videoMode, params, async () => this.session(), client, this.ctx.requestLogger, undefined, DEFAULT_PREDICTION_VERSION),
+                new UploadJob(source.stream, source.mimeType, source.size, source.videoMode, params, async () => this.session(), client, this.ctx.requestLogger, undefined, this.predictionVersion()),
             true,
         )
     }
 
     private async uploadPath(source: PathSource, params: ProcessParams): Promise<ResultStream> {
+        this.refuseUploadOutputs(params)
         this.warnUploadReencode(params)
         return await this.startConnected(async client => {
             const streamSource = await this.resolvePath(source)
@@ -439,7 +471,7 @@ export class SessionBackend implements WorkerBackend {
                 client,
                 this.ctx.requestLogger,
                 uploadBodyFactory,
-                DEFAULT_PREDICTION_VERSION,
+                this.predictionVersion(),
             )
         })
     }
@@ -448,19 +480,21 @@ export class SessionBackend implements WorkerBackend {
         if (source.url.startsWith('file://')) {
             return await this.uploadPath({ path: source.url.substring('file://'.length) }, params)
         }
-        return await this.startConnected(async client => new LoadFromJob(source.url, params, async () => this.session(), client, this.ctx.requestLogger, DEFAULT_PREDICTION_VERSION))
+        return await this.startConnected(async client => new LoadFromJob(source.url, params, async () => this.session(), client, this.ctx.requestLogger, this.predictionVersion()))
     }
 
     private async loadFromAssetUuid(source: AssetUuidSource, params: ProcessParams): Promise<ResultStream> {
-        return await this.startConnected(async client => new LoadFromAssetUuidJob(source.assetUuid, params, async () => this.session(), client, this.ctx.requestLogger, DEFAULT_PREDICTION_VERSION))
+        return await this.startConnected(async client => new LoadFromAssetUuidJob(source.assetUuid, params, async () => this.session(), client, this.ctx.requestLogger, this.predictionVersion()))
     }
 
     private async loadMediaStream(source: MediaStreamSource, params: ProcessParams): Promise<ResultStream> {
-        return await this.startConnected(async client => new LoadMediaStreamJob(source.mediaStream, params, async () => this.session(), client, this.ctx.requestLogger, DEFAULT_PREDICTION_VERSION))
+        return await this.startConnected(async client => new LoadMediaStreamJob(source.mediaStream, params, async () => this.session(), client, this.ctx.requestLogger, this.predictionVersion()))
     }
 
     public async reconnect(): Promise<void> {
-        if (this.ctx.options.popId == TransientPopId.Transient) {
+        if (this.ctx.options.relay) {
+            await this.startRelayedPipeline()
+        } else if (this.ctx.options.popId == TransientPopId.Transient) {
             await this.getComputeSession()
             if (this.ctx.options.pop) {
                 this.setTransientPipelinePop()
@@ -665,6 +699,12 @@ export class SessionBackend implements WorkerBackend {
     }
 
     private async ensureTransientPipelineStarted(): Promise<void> {
+        if (this.ctx.options.relay) {
+            if (!this._pipelineId) {
+                await this.reconnect()
+            }
+            return
+        }
         if (this.ctx.options.popId != TransientPopId.Transient || this._pipelineId) {
             return
         }
@@ -692,6 +732,78 @@ export class SessionBackend implements WorkerBackend {
             this.setTransientPipelinePop()
         } finally {
             this._pipelineCreatePromise = null
+        }
+    }
+
+    /**
+     * Start the endpoint's relayed pipeline on the instance at `eyepopUrl` (eyepop-instance ADR-0034, spec 026):
+     * `POST /pipelines {pop, relay: true}`. The pop runs in the cloud and is not resolved on the instance. Concurrent
+     * callers share one start.
+     */
+    private async startRelayedPipeline(): Promise<void> {
+        if (!this._relayStart) {
+            this._relayStart = this.createRelayedPipeline().finally(() => {
+                this._relayStart = null
+            })
+        }
+        await this._relayStart
+    }
+
+    private async createRelayedPipeline(): Promise<void> {
+        const client = this.ctx.client()
+        if (!client) {
+            throw new Error('endpoint not initialized')
+        }
+        const pop = this.ctx.options.pop
+        if (!pop) {
+            throw new Error('relay needs a pop for the cloud to run')
+        }
+        // an on-premise instance serves its pipelines at its root, the session endpoint it reports for itself
+        const baseUrl = this.ctx.eyepopUrl().replace(/\/+$/, '')
+        const headers: Record<string, string> = {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+        }
+        if (!this.isLocal()) {
+            headers['Authorization'] = await this.ctx.credentialHeader()
+        }
+        // as the instance starts a local session's pipeline: it stops itself after a minute without work, and the
+        // next job starts a new one
+        const body = { pop, relay: true, idleTimeoutSeconds: 60 }
+        const response = await client.fetch(`${baseUrl}/pipelines`, { method: 'POST', headers, body: JSON.stringify(body) })
+        if (response.status != 200) {
+            const message = await response.text()
+            this.ctx.updateState(EndpointState.Error, message)
+            if (response.status == 401) {
+                this.ctx.forgetCredential()
+            }
+            throw new RelayRefusedError(response.status, message)
+        }
+        const pipeline = (await response.json()) as Pipeline
+        if (!pipeline?.id) {
+            throw new Error('the instance started a relayed pipeline without an id')
+        }
+        this._baseUrl = baseUrl
+        this._pipelineId = pipeline.id
+        this._pipeline = null
+        this.setTransientPipelinePop()
+    }
+
+    /** A relayed pipeline's pop does not change: stop it and start another with the new pop. */
+    private async changeRelayedPop(pop: Pop): Promise<void> {
+        const previousPop = this.ctx.options.pop
+        if (this._pipelineId) {
+            await this.deleteTransientPipeline(this._pipelineId)
+        }
+        this._pipelineId = null
+        this._pipeline = null
+        this.ctx.options.pop = pop
+        try {
+            await this.startRelayedPipeline()
+        } catch (error) {
+            // the next job starts a relayed pipeline of the previous pop again
+            this.ctx.options.pop = previousPop
+            throw error
         }
     }
 

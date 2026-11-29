@@ -2,6 +2,7 @@ import { PredictedObject, Prediction, Session } from '../types'
 import type { MediaFrameOptions } from './media'
 import { Area } from 'EyePop/data/data_types'
 import { Camera, validateCamera } from '../camera'
+import type { PredictionEventName, SourceOutput } from './outputs'
 
 export enum PredictionVersion {
     V1 = 1,
@@ -12,6 +13,11 @@ export enum PredictionVersion {
      * timed by the past frame it selected. Nothing else differs from V2.
      */
     V3 = 3,
+    /**
+     * Adds `milli_compute_units`. The version of a relayed pipeline (`WorkerOptions.relay`), which predicts in
+     * version 4 only; an endpoint with `relay` asks for it on every source.
+     */
+    V4 = 4,
 }
 
 export const DEFAULT_PREDICTION_VERSION: PredictionVersion = PredictionVersion.V3
@@ -529,6 +535,22 @@ export interface ProcessParams {
      * API takes it with `mediaCacheSeconds` as it is.
      */
     mediaCacheReencode?: boolean | undefined
+    /**
+     * Where the source's results go beside this stream, for as long as the source lives: webhooks in pipeline
+     * mode and on a relayed pipeline; webhooks, MQTT and NATS (stdout where the instance allows it) on a worker
+     * session. What an output queued is still delivered after the source ends. A worker session takes them on a
+     * url, asset, media stream or `loadFromGroup` source, not on an upload; pipeline mode on every source.
+     * Checked before anything is sent with `validateSourceOutputs`. Needs eyepop-worker v4.26.2 or later.
+     */
+    outputs?: SourceOutput[] | undefined
+    /**
+     * The prediction events this stream itself gets back: `prediction.made` (every live prediction),
+     * `prediction.tracked` (one that starts or ends a track, sent whole) or `prediction.selected` (a selected
+     * prediction). Without it every prediction comes back. `prediction.made` with `prediction.tracked` is refused,
+     * and a group or an image upload must take `prediction.made`. Works with or without `outputs`, where `outputs`
+     * are taken; needs eyepop-worker v4.26.2 or later.
+     */
+    events?: PredictionEventName[] | undefined
 }
 
 export interface ProcessRequest extends ProcessParams {

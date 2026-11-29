@@ -137,6 +137,26 @@ export {
     validatePop,
 } from './worker/worker_types'
 
+export {
+    SourceOutput,
+    WebhookOutput,
+    MqttOutput,
+    NatsOutput,
+    StdoutOutput,
+    SourceOutputBatch,
+    SourceOutputRetry,
+    SourceOutputFormat,
+    SourceOutputEventName,
+    PredictionEventName,
+    SourceOutputRules,
+    SourceOutputError,
+    PREDICTION_EVENTS,
+    CLOUD_OUTPUT_EVENTS,
+    validateSourceOutputs,
+} from './worker/outputs'
+
+export { RelayConfigurationError, RelayConfigurationProblem, RelayRefusedError } from './worker/relay'
+
 export { MediaReadError, PredictionFrameError, PredictionFrameErrorReason, MediaRange, MediaBox, MediaFrameOptions, MediaClipOptions, MediaClipMode, MediaClip, MediaReader, MediaWaitOptions, Nanoseconds } from './worker/media'
 
 export { Options, Authentication, SessionAuth, ApiKeyAuth, AccessTokenAuth, OAuth2Auth, Auth0Options, HttpClient, PlatformSupport, LocalAuth } from './options'

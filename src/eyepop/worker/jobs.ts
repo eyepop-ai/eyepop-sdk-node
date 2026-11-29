@@ -6,6 +6,7 @@ import { MediaFrameOptions, MediaReader, predictionFrame } from './media'
 import { HttpClient } from '../options'
 import { WebrtcWhip } from './webrtc_whip'
 import { Area } from 'EyePop/data/data_types'
+import { sourceOutputMembers } from './outputs'
 
 type UploadBody = ReadableStream<Uint8Array> | Blob | BufferSource
 
@@ -493,6 +494,7 @@ export class LoadFromJob extends AbstractJob {
             // the worker's own default to decide rather than pinning it here.
             rtspForceNonCompliantUrl: this._params.rtspForceNonCompliantUrl,
             ...mediaCacheMembers(this._params),
+            ...sourceOutputMembers(this._params),
         }
         if (this._params.motionDetect) {
             Object.assign(body, this._params.motionDetect)
@@ -600,6 +602,7 @@ export class LoadFromGroupJob extends AbstractJob {
             sourceType: 'GROUP',
             sources: this._urls.map(url => ({ sourceType: 'URL', url })),
             version: this._version,
+            ...sourceOutputMembers(this._params),
         }
         if (this._params.componentParams) {
             body['params'] = this._params.componentParams
@@ -660,6 +663,7 @@ export class LoadFromAssetUuidJob extends AbstractJob {
             camera: this._params.camera,
             version: this._version,
             ...mediaCacheMembers(this._params),
+            ...sourceOutputMembers(this._params),
         }
         if (this._params.motionDetect) {
             Object.assign(body, this._params.motionDetect)
@@ -726,6 +730,7 @@ export class LoadMediaStreamJob extends AbstractJob {
             targetResolution: this._params.targetResolution,
             camera: this._params.camera,
             version: this._version,
+            ...sourceOutputMembers(this._params),
         }
         if (this._params.motionDetect) {
             Object.assign(body, this._params.motionDetect)

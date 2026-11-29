@@ -1,7 +1,10 @@
 import { Endpoint } from '../endpoint'
 import { Session } from '../types'
+import { LocalAuth, resolveAuth } from '../options'
 import { WorkerOptions } from '../worker/worker_options'
-import { ComponentParams, Pop, ProcessParams, ProcessRequest, ResultStream, Source, WorkerSession, validatePop, validateTargetResolution } from '../worker/worker_types'
+import { ComponentParams, FileSource, PathSource, Pop, ProcessParams, ProcessRequest, ResultStream, Source, StreamSource, WorkerSession, validatePop, validateTargetResolution } from '../worker/worker_types'
+import { validateSourceOutputs } from './outputs'
+import { RelayConfigurationError } from './relay'
 import { validateCamera } from '../camera'
 import { WorkerBackend, WorkerContext, WorkerWork } from './worker_backend'
 import { SessionBackend } from './session_backend'
@@ -27,6 +30,17 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
             }
             if (options.pipelineSockets !== undefined && !(Number.isInteger(options.pipelineSockets) && options.pipelineSockets > 0)) {
                 throw new PipelineConfigurationError('pipeline_sockets', `pipelineSockets ${options.pipelineSockets} is not a positive whole number`)
+            }
+        }
+        if (options.relay) {
+            if (options.isPipelineMode) {
+                throw new RelayConfigurationError('pipeline_mode', 'relay starts a relayed pipeline on an on-premise instance; pipeline mode already runs in the cloud, so it takes no relay')
+            }
+            if (!options.isLocalMode && (resolveAuth(options) as LocalAuth | undefined)?.isLocal === undefined) {
+                throw new RelayConfigurationError('not_local', 'relay needs local mode (isLocalMode): only an on-premise instance relays a pipeline to the cloud')
+            }
+            if (!options.pop) {
+                throw new RelayConfigurationError('no_pop', 'relay needs a pop for the cloud to run')
             }
         }
         super(options)
@@ -128,7 +142,7 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
     public async process(param1: any, param2?: any): Promise<ResultStream> {
         if ((param1 as ProcessRequest).source !== undefined) {
             const request = param1 as ProcessRequest
-            this.validateProcessParams(request)
+            this.validateProcessParams(request, isImageUpload(request.source))
             return await this.submit({ kind: 'source', source: request.source, params: request })
         } else {
             return await this.submit({ kind: 'source', source: param1 as Source, params: { componentParams: param2 } })
@@ -136,13 +150,16 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
     }
 
     /**
-     * Reject a source's calibration or target resolution before any work is started for it.
+     * Reject a source's calibration, target resolution, outputs or events before any work is started for it.
+     * `still` is a source of still images, a group or an image upload.
      *
      * Called by every entry point that takes ProcessParams, before the
      * concurrency limit is acquired, so a request that can never be sent
      * does not hold a slot.
      */
-    private validateProcessParams(params: ProcessParams): void {
+    private validateProcessParams(params: ProcessParams, still: boolean): void {
+        // the cloud delivers the outputs of pipeline mode and of a relayed pipeline
+        validateSourceOutputs(params.outputs, params.events, { cloud: this.options().isPipelineMode === true || this.options().relay === true, still })
         if (params.camera !== undefined) {
             validateCamera(params.camera)
         }
@@ -155,7 +172,7 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
         if (paths.length === 0) {
             throw new Error('upload group requires at least one path')
         }
-        this.validateProcessParams(params)
+        this.validateProcessParams(params, true)
         return await this.submit({ kind: 'uploadGroup', paths, params })
     }
 
@@ -166,7 +183,7 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
         if (mimeTypes !== undefined && mimeTypes.length !== streams.length) {
             throw new Error('mimeTypes must have the same length as streams')
         }
-        this.validateProcessParams(params)
+        this.validateProcessParams(params, true)
         return await this.submit({ kind: 'uploadStreamGroup', streams, mimeTypes, params })
     }
 
@@ -174,7 +191,7 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
         if (urls.length === 0) {
             throw new Error('load from group requires at least one url')
         }
-        this.validateProcessParams(params)
+        this.validateProcessParams(params, true)
         return await this.submit({ kind: 'loadFromGroup', urls, params })
     }
 
@@ -218,4 +235,10 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
     protected override async authorizationHeader(): Promise<string> {
         return await this._backend.authorizationHeader()
     }
+}
+
+/** Whether a source is an upload of an image, by the content type it names: its predictions never start a track. */
+function isImageUpload(source: Source): boolean {
+    const type = (source as FileSource).file?.type ?? (source as StreamSource).mimeType ?? (source as PathSource).mimeType
+    return typeof type === 'string' && type.startsWith('image/')
 }

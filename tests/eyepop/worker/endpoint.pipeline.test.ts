@@ -7,6 +7,9 @@ import {
     PipelineSocketClosedError,
     PipelineSourceError,
     Pop,
+    RelayConfigurationError,
+    SourceOutput,
+    SourceOutputError,
     Prediction,
     ResultStream,
     SessionBackend,
@@ -302,6 +305,78 @@ describe('pipeline mode (SDK-27)', () => {
         expect(first['targetResolution']).toEqual({ width: 1280, height: 720 })
         expect(second).not.toHaveProperty('targetResolution')
         expect(warnings).toEqual([])
+    })
+
+    test('outputs and events go on the setSource of every kind of source, and are not sent when unset (AIW-195)', async () => {
+        const outputs: SourceOutput[] = [
+            {
+                name: 'crm',
+                type: 'webhook',
+                webhook: { url: 'https://hooks.example.com/eyepop', headers: { Authorization: 'Bearer hook' } },
+                events: ['prediction.selected', 'stream.status_changed'],
+                batch: { maxEvents: 10, maxDelay: '2s' },
+                retry: { initialBackoff: '2s', maxBackoff: '30s', giveUpAfter: '5m' },
+            },
+        ]
+        const ep = endpoint()
+        await ep.connect()
+        await all(await ep.process({ source: { url: 'https://videos.example/live.m3u8' }, outputs, events: ['prediction.tracked', 'prediction.selected'] }))
+        await all(await ep.process({ source: { path: file('image.jpg', 'jpeg bytes') }, outputs }))
+        await all(await ep.loadFromGroup(['https://images.example/a.jpg', 'https://images.example/b.jpg'], { events: ['prediction.made'] }))
+        await all(await ep.process({ source: { url: 'https://videos.example/b.mp4' } }))
+        await ep.disconnect()
+        const [live, upload, group, plain] = sources(only()) as Record<string, any>[]
+        expect(live!['outputs']).toEqual(outputs)
+        expect(live!['events']).toEqual(['prediction.tracked', 'prediction.selected'])
+        // a combined upload carries them in its header
+        expect(only().combined).toEqual([upload!['id']])
+        expect(upload!['outputs']).toEqual(outputs)
+        expect(upload).not.toHaveProperty('events')
+        expect(group!['events']).toEqual(['prediction.made'])
+        expect(group).not.toHaveProperty('outputs')
+        expect(plain).not.toHaveProperty('outputs')
+        expect(plain).not.toHaveProperty('events')
+    })
+
+    test.each([
+        ['an mqtt output', { outputs: [{ name: 'broker', type: 'mqtt', mqtt: { brokerUrl: 'tcp://broker:1883' } }] }, 'outputs[0].type'],
+        ['an instance-only event', { outputs: [{ name: 'hook', type: 'webhook', webhook: { url: 'https://hooks.example.com' }, events: ['track.started'] }] }, 'outputs[0].events[0]'],
+        ['made with tracked on an output', { outputs: [{ name: 'hook', type: 'webhook', webhook: { url: 'https://hooks.example.com' }, events: ['prediction.made', 'prediction.tracked'] }] }, 'outputs[0].events[1]'],
+        ['made with tracked for the caller', { events: ['prediction.made', 'prediction.tracked'] }, 'events[1]'],
+    ])('%s is refused before anything is sent (AIW-195)', async (_name, params, path) => {
+        const ep = endpoint()
+        await ep.connect()
+        const error = await ep.process({ source: { url: 'https://videos.example/a.mp4' }, ...(params as any) }).then(
+            () => null,
+            e => e,
+        )
+        await ep.disconnect()
+        expect(error).toBeInstanceOf(SourceOutputError)
+        expect((error as SourceOutputError).path).toBe(path)
+        expect(sources(only())).toEqual([])
+    })
+
+    test('a group, or an image upload, must take prediction.made in its events (AIW-195)', async () => {
+        const ep = endpoint()
+        await ep.connect()
+        const group = await ep.loadFromGroup(['https://images.example/a.jpg'], { events: ['prediction.selected'] }).then(
+            () => null,
+            e => e,
+        )
+        const image = await ep.process({ source: { stream: new Uint8Array([1, 2, 3]), mimeType: 'image/jpeg' }, events: ['prediction.tracked'] }).then(
+            () => null,
+            e => e,
+        )
+        await ep.disconnect()
+        expect((group as SourceOutputError).path).toBe('events')
+        expect((image as SourceOutputError).path).toBe('events')
+        expect(sources(only())).toEqual([])
+    })
+
+    test('relay is refused in pipeline mode (AIW-195)', () => {
+        const error = refusal(() => EyePop.workerEndpoint({ eyepopUrl: fake.url, apiKey: 'the api key', isPipelineMode: true, isLocalMode: true, relay: true, pop: PERSON }))
+        expect(error).toBeInstanceOf(RelayConfigurationError)
+        expect((error as RelayConfigurationError).problem).toBe('pipeline_mode')
     })
 
     test('mediaCacheSeconds and mediaCacheReencode go on the setSource, and a recording job gets its mediaId (spec 024)', async () => {

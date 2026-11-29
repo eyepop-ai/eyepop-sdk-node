@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+- Source outputs (AIW-195; eyepop-instance spec 027). `ProcessParams.outputs` names where a source's results go beside its stream, as `SourceOutput`s (`webhook`, `mqtt`, `nats`, `stdout`, with `events`, `format`, `queue`, `batch {maxEvents, maxDelay}` and `retry {initialBackoff, maxBackoff, giveUpAfter}`), and `ProcessParams.events` filters the predictions the stream itself gets back (`prediction.made`, `prediction.tracked`, `prediction.selected`). Pipeline mode sends both with every `setSource`; a worker session sends them on url, asset, media stream and `loadFromGroup` sources, and an upload with either rejects before it is sent, since the instance's upload route takes neither. What the server refuses as written (made with tracked, a still source without `prediction.made`, in pipeline mode or relayed anything but a webhook and the four cloud events, a webhook without an http(s) url, a duplicate name, out of range `queue` or `batch`) rejects with `SourceOutputError` before any request; `validateSourceOutputs()` runs the same check. Needs eyepop-worker v4.26.2 or later.
+- Relayed pipelines (AIW-195; eyepop-instance spec 026). `WorkerOptions.relay` makes a local mode endpoint start its pipeline on the on-premise instance with `POST /pipelines {pop, relay: true}`: the pop runs in the cloud under the instance's account and the predictions come back as a local pipeline's, in prediction version 4 (`PredictionVersion.V4`). It needs an instance without a fixed pop; a refusal rejects `connect()` with `RelayRefusedError`. `relay` in pipeline mode, against a cloud endpoint or without a pop throws `RelayConfigurationError` at construction.
+- `Prediction.backlog`: `true` on a prediction of a relay's caught-up backlog.
+
 ## [4.3.0] - 2026-11-24
 
 ### Added
