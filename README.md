@@ -191,6 +191,8 @@ Each socket runs its own pipeline, which plays its sources one after another. Wh
 | `mediaStream` source | A WHIP ingress, signalled on the socket; the media goes over WebRTC. |
 | `componentParams`, `roi`, `camera`, `fps` | Supported. |
 | `targetResolution` | Sent with `setSource`. Needs a worker with eyepop-pipeline target resolution (AIW-190); an older one ignores it. |
+| `outputs`, `events` | Sent with `setSource` for every kind of source, uploads included. Webhooks only, taking `prediction.made`, `prediction.tracked`, `prediction.selected` and `stream.status_changed`; see [Source outputs](#source-outputs). Needs eyepop-worker v4.26.2 or later. |
+| `relay` | Throws `RelayConfigurationError` (`pipeline_mode`) at construction: pipeline mode already runs in the cloud. |
 | `motionDetect` | Its members (`motionDetect`, `motionSensitivity`, `motionThreshold`, `motionGap`, `motionGridX`, `motionGridY`) go on the source; a member left unset takes the pop's `defaults`. A group takes no motion detection: `uploadGroup`, `uploadStreamGroup` and `loadFromGroup` with `motionDetect` reject with `PipelineCommandError` `invalid_request` before anything is sent. Needs a pipeline API of eyepop-worker v4.15.0 or later; an older one refuses the source `invalid_request`. |
 | `videoMode` | Goes on an upload's source: `buffer` reads the whole upload before it plays, so an MP4 with its `moov` atom at the end plays; `stream` plays it as it arrives. Unset, the pipeline API buffers a video upload. Needs eyepop-worker v4.15.0 or later. |
 | `rtspForceNonCompliantUrl` | Not sent; a warning names it once per endpoint. |
@@ -201,6 +203,54 @@ Each socket runs its own pipeline, which plays its sources one after another. Wh
 | Prediction version | The pipeline API's own (V3); none is sent. |
 
 **Errors.** A source that ends with an error rejects with `PipelineSourceError`. A command the pipeline API refuses rejects with `PipelineCommandError`, except `queue_full` on a source: the socket is full (256 open sources, or 32 MiB of uploads sent in one message), so the source goes again once another of the endpoint's sources on that socket ended. It rejects only when none of them is open. When the socket closes under a job, the job rejects with `PipelineSocketClosedError`, which carries the close's code and reason, and is not sent again; jobs not yet sent go out on a new socket. After the pipeline stops itself when idle, the next job opens a new socket and sets the pop again; after `credential_expired`, `overloaded` or `shutting_down`, a new socket is opened at once. A live source refused `overloaded` is sent once more on the new socket. Cancelling a job stops its source on the pipeline with `stopSource`, queued or playing, so a cancelled live source frees its place; a pipeline API from before `stopSource` lets the source run until it ends or the endpoint disconnects. A chunked upload whose source ends early, or whose job is cancelled, still sends its `uploaded`, so the next upload on the socket does not wait behind it.
+
+## Source outputs
+
+A source can send its results somewhere besides the stream that set it: `outputs` names where, for as long as the source lives, and `events` filters the predictions the stream itself gets back. Both go on any call that takes `ProcessParams` (`process`, `loadFromGroup`, ...). Needs eyepop-worker v4.26.2 or later.
+
+```typescript
+const job = await endpoint.process({
+    source: { url: 'rtsp://camera/stream' },
+    // this stream gets only the predictions that start or end a track, and selected ones
+    events: ['prediction.tracked', 'prediction.selected'],
+    outputs: [
+        {
+            name: 'crm',
+            type: 'webhook',
+            webhook: { url: 'https://hooks.example.com/eyepop', headers: { Authorization: 'Bearer ...' } },
+            events: ['prediction.selected', 'stream.status_changed'],
+            batch: { maxEvents: 50, maxDelay: '2s' },
+            retry: { giveUpAfter: '30m' },
+        },
+    ],
+})
+```
+
+An output (`SourceOutput`) has a unique `name`, a `type` with its own member (`webhook: {url, timeout, headers}`, `mqtt: {brokerUrl, ...}`, `nats: {url, subjectPrefix, connectTimeout}`, or none for `stdout`), and optionally `events`, `format` (`full`, `envelopeOnly`, `contentOnly`), `queue`, `batch: {maxEvents, maxDelay}` and `retry: {initialBackoff, maxBackoff, giveUpAfter}`; durations are Go durations such as `500ms` or `10m`. Its events are `prediction.made` (every live prediction), `prediction.tracked` (a prediction that starts or ends a track, sent whole), `prediction.selected` (a selected prediction) and `stream.status_changed` (the source's start and end); without `events` it gets `prediction.made` and `stream.status_changed`. The server delivers at least once, in order per output, retries for up to 10 minutes by default and still delivers what an output queued after the source ends. Each event carries an `event_id` (also the webhook's `X-EyePop-Event-ID`) to de-duplicate by.
+
+`events` beside `outputs` takes the three prediction events; without it every prediction comes back. A group or an image upload never starts a track, so its `events` must take `prediction.made`. `prediction.made` already holds every tracked prediction, so naming it with `prediction.tracked`, in an output's `events` or the stream's, is refused.
+
+| | Outputs | Sources that take them |
+|---|---|---|
+| Pipeline mode | `webhook` only, the four events above | Every source, uploads and groups included. |
+| Worker session (an instance's session routes) | `webhook`, `mqtt`, `nats`; `stdout` where the instance runs with `outputs-allow-stdout` | `url`, `assetUuid` and `mediaStream` sources and `loadFromGroup`. An upload (`path`, `file`, `stream`, `uploadGroup`, `uploadStreamGroup`) takes none and rejects with `SourceOutputError` before it is sent. |
+| Relayed pipeline (`relay`) | As pipeline mode: the cloud delivers them | As a worker session. |
+
+What the server would refuse as written rejects with `SourceOutputError` before anything is sent; its `path` names the member as the server does, for example `outputs[0].webhook.url`. `validateSourceOutputs(outputs, events, { cloud, still })` runs the same check. A webhook to a private address is refused by the server unless it runs with `outputs-allow-private-targets`, as an on-premise host whose receivers sit behind its firewall does.
+
+## Relayed pipelines
+
+An on-premise instance can run a pop in the cloud: with `relay`, a local mode endpoint starts its pipeline with `POST /pipelines {pop, relay: true}`. The instance runs no model; it sends each source to the cloud's pipeline API under the account of its own compute-API login, and hands the predictions back as a local pipeline's. A live source is relayed with its backlog: while the instance cannot reach the cloud it holds the media back and sends it once it can, and those predictions carry `"backlog": true` as their first member (`Prediction.backlog`).
+
+```typescript
+const endpoint = await EyePop.workerEndpoint({ isLocalMode: true, relay: true, pop: { components: [{ type: 'inference', ability: 'eyepop.person:latest' }] } }).connect()
+```
+
+- `relay` needs local mode on a worker session (`isLocalMode`, or a `{ isLocal: true }` auth) and a `pop`. Otherwise the endpoint throws `RelayConfigurationError` at construction, with `problem` `not_local`, `pipeline_mode` or `no_pop`.
+- It needs an instance without a fixed pop. An instance set up with a boot pipeline (`eyepop instance init` with a pop) refuses a relayed pipeline, as does one without a compute-API login or `pipeline-api-url`; `connect()` then rejects with `RelayRefusedError`, which carries the instance's `status` and `serverMessage`.
+- Predictions are prediction version 4 (`PredictionVersion.V4`, with `milli_compute_units`); the endpoint asks for it on every source.
+- `changePop` stops the relayed pipeline and starts another with the new pop. `disconnect()` stops it.
+- A relayed source's `outputs` are checked with the cloud's rules, webhooks only, and the cloud delivers them. The instance refuses `mediaCacheSeconds` on a relayed pipeline: it records nothing to the media cache.
 
 ## Accounts
 

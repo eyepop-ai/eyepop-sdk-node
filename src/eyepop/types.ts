@@ -90,6 +90,12 @@ export interface Prediction extends StreamTime {
      * counted.
      */
     selected?: boolean
+    /**
+     * Set, as the prediction's first member, on a prediction of a relay's backlog: media an instance held back
+     * while it could not reach the pipeline API and sent once it could. Tells caught-up frames from live ones; a
+     * live prediction has none.
+     */
+    backlog?: boolean
 }
 
 export interface PredictedClass {

@@ -39,6 +39,14 @@ export interface WorkerOptions extends Options {
     stopJobs?: boolean
     isLocalMode?: boolean
     /**
+     * In local mode on a worker session, start the endpoint's pipeline relayed: the on-premise instance runs no
+     * model, sends each source to the cloud's pipeline API under the account of its own compute-API login, and
+     * hands the predictions back as a local pipeline's (`POST /pipelines {pop, relay: true}`). Needs `pop`, and an
+     * instance without a fixed pop: one set up with a boot pipeline refuses it (`RelayRefusedError`). Predictions
+     * are version 4. Pipeline mode, or a cloud endpoint, throws `RelayConfigurationError` at construction.
+     */
+    relay?: boolean
+    /**
      * Run the endpoint's jobs on the pipeline API's socket instead of a worker session. The
      * compute API at `eyepopUrl` names the pipeline API in its `/v1/configs`; with `isLocalMode`,
      * `eyepopUrl` is the pipeline API itself. Takes no option that names a session or a pop id.
