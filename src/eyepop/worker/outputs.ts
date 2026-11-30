@@ -11,10 +11,10 @@ export type PredictionEventName = 'prediction.made' | 'prediction.tracked' | 'pr
 export type SourceOutputEventName = PredictionEventName | 'stream.status_changed'
 
 /** The prediction events, in the server's order. */
-export const PREDICTION_EVENTS: readonly PredictionEventName[] = ['prediction.made', 'prediction.tracked', 'prediction.selected']
+export const PREDICTION_EVENTS: readonly PredictionEventName[] = Object.freeze(['prediction.made', 'prediction.tracked', 'prediction.selected'] as const)
 
 /** The events the cloud (the pipeline API, and a relayed pipeline) delivers. */
-export const CLOUD_OUTPUT_EVENTS: readonly SourceOutputEventName[] = [...PREDICTION_EVENTS, 'stream.status_changed']
+export const CLOUD_OUTPUT_EVENTS: readonly SourceOutputEventName[] = Object.freeze([...PREDICTION_EVENTS, 'stream.status_changed'] as SourceOutputEventName[])
 
 /** How much of an event an output sends: the whole envelope (the default), the envelope only, or the content only. */
 export type SourceOutputFormat = 'full' | 'envelopeOnly' | 'contentOnly'
@@ -190,7 +190,7 @@ export function validateSourceOutputs(outputs: readonly SourceOutput[] | undefin
         if (output.format !== undefined && !OUTPUT_FORMATS.includes(output.format)) {
             throw new SourceOutputError(`${at}.format`, `has an unsupported format "${output.format}"`)
         }
-        if (output.queue !== undefined && (output.queue < 0 || output.queue > MAX_QUEUE)) {
+        if (output.queue !== undefined && (!Number.isInteger(output.queue) || output.queue < 0 || output.queue > MAX_QUEUE)) {
             throw new SourceOutputError(`${at}.queue`, `must be between 0 and ${MAX_QUEUE}`)
         }
         const type = typeof output.type === 'string' ? output.type.trim().toLowerCase() : ''
@@ -224,7 +224,7 @@ export function validateSourceOutputs(outputs: readonly SourceOutput[] | undefin
                 throw new SourceOutputError(`${at}.mqtt.brokerUrl`, 'is required')
             }
             const qos = (output as MqttOutput).mqtt.qos
-            if (qos !== undefined && (qos as number) > 2) {
+            if (qos !== undefined && ![0, 1, 2].includes(qos as number)) {
                 throw new SourceOutputError(`${at}.mqtt.qos`, 'must be 0, 1 or 2')
             }
         } else if (type === 'nats') {

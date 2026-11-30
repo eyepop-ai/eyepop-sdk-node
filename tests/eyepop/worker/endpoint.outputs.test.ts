@@ -315,5 +315,81 @@ describe('source outputs and relayed pipelines (AIW-195)', () => {
             expect(firstStop).toHaveBeenCalledTimes(1)
             expect(secondStop).toHaveBeenCalledTimes(1)
         })
+
+        test('changePop during a relayed start waits for it, then replaces its pipeline', async () => {
+            const creates: any[] = []
+            let releaseFirst = () => {}
+            const firstHeld = new Promise<void>(resolve => (releaseFirst = resolve))
+            server.post('/pipelines').mockImplementation(async ctx => {
+                // @ts-ignore
+                creates.push(ctx.request.body)
+                const n = creates.length
+                if (n == 1) {
+                    await firstHeld
+                }
+                ctx.status = 200
+                ctx.response.headers['content-type'] = 'application/json'
+                ctx.body = JSON.stringify({ id: `relayed-${n}` })
+            })
+            const firstStop = server.delete('/pipelines/relayed-1').mockImplementation(ctx => {
+                ctx.status = 204
+            })
+            server.delete('/pipelines/relayed-2').mockImplementation(ctx => {
+                ctx.status = 204
+            })
+            const endpoint = localEndpoint()
+            try {
+                const connecting = endpoint.connect()
+                while (creates.length == 0) {
+                    await new Promise(resolve => setTimeout(resolve, 5))
+                }
+                const changing = endpoint.changePop(VEHICLE)
+                await new Promise(resolve => setTimeout(resolve, 20))
+                releaseFirst()
+                await connecting
+                await changing
+                expect((await endpoint.session()).pipelineId).toBe('relayed-2')
+                expect(endpoint.pop()).toEqual(VEHICLE)
+            } finally {
+                await endpoint.disconnect()
+            }
+            expect(creates.map(create => create['pop'])).toEqual([PERSON, VEHICLE])
+            // the pipeline of the old pop is stopped, not left to idle out
+            expect(firstStop).toHaveBeenCalledTimes(1)
+        })
+
+        test('a group request after a failed changePop starts a relayed pipeline of the previous pop again', async () => {
+            const creates: any[] = []
+            server.post('/pipelines').mockImplementation(ctx => {
+                // @ts-ignore
+                creates.push(ctx.request.body)
+                if (creates.length == 2) {
+                    ctx.status = 503
+                    ctx.body = 'no room'
+                    return
+                }
+                ctx.status = 200
+                ctx.response.headers['content-type'] = 'application/json'
+                ctx.body = JSON.stringify({ id: `relayed-${creates.length}` })
+            })
+            server.delete('/pipelines/relayed-1').mockImplementation(ctx => {
+                ctx.status = 204
+            })
+            server.delete('/pipelines/relayed-3').mockImplementation(ctx => {
+                ctx.status = 204
+            })
+            const groupRoute = server.patch('/pipelines/relayed-3/source').mockImplementation(ctx => answerPrediction(ctx))
+            const endpoint = localEndpoint()
+            try {
+                await endpoint.connect()
+                const error = await rejection(endpoint.changePop(VEHICLE))
+                expect(error).toBeInstanceOf(RelayRefusedError)
+                await drain(await endpoint.loadFromGroup(['https://images.example/a.jpg']))
+            } finally {
+                await endpoint.disconnect()
+            }
+            expect(creates.map(create => create['pop'])).toEqual([PERSON, VEHICLE, PERSON])
+            expect(groupRoute).toHaveBeenCalledTimes(1)
+        })
     })
 })

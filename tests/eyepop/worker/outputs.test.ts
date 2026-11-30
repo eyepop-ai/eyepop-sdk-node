@@ -1,4 +1,4 @@
-import { SourceOutput, SourceOutputError, validateSourceOutputs } from '../../../src/eyepop'
+import { CLOUD_OUTPUT_EVENTS, PREDICTION_EVENTS, SourceOutput, SourceOutputError, validateSourceOutputs } from '../../../src/eyepop'
 import { describe, expect, test } from '@jest/globals'
 
 const hook = (extra: Record<string, unknown> = {}): SourceOutput => ({ name: 'hook', type: 'webhook', webhook: { url: 'https://hooks.example.com/eyepop' }, ...extra }) as SourceOutput
@@ -17,7 +17,15 @@ const instance = { cloud: false, still: false }
 const cloud = { cloud: true, still: false }
 
 describe('validateSourceOutputs (AIW-195)', () => {
+    test('the exported event lists cannot be changed', () => {
+        expect(Object.isFrozen(PREDICTION_EVENTS)).toBe(true)
+        expect(Object.isFrozen(CLOUD_OUTPUT_EVENTS)).toBe(true)
+        expect(() => (PREDICTION_EVENTS as string[]).push('track.started')).toThrow()
+        expect(refusedAt(() => validateSourceOutputs(undefined, ['track.started'], instance))).toBe('events[0]')
+    })
+
     test('accepts what the server takes', () => {
+        validateSourceOutputs([hook({ queue: 0 }), { name: 'big', type: 'webhook', webhook: { url: 'https://x.example' }, queue: 100000 }], undefined, instance)
         validateSourceOutputs(undefined, undefined, cloud)
         validateSourceOutputs([], [], cloud)
         validateSourceOutputs(
@@ -48,6 +56,8 @@ describe('validateSourceOutputs (AIW-195)', () => {
         ['two outputs of one name', [hook(), hook()], undefined, instance, 'outputs[1].name'],
         ['an unknown format', [hook({ format: 'xml' })], undefined, instance, 'outputs[0].format'],
         ['a queue too long', [hook({ queue: 100001 })], undefined, instance, 'outputs[0].queue'],
+        ['a queue that is not a number', [hook({ queue: Number.NaN })], undefined, instance, 'outputs[0].queue'],
+        ['a queue that is not whole', [hook({ queue: 1.5 })], undefined, instance, 'outputs[0].queue'],
         ['an unknown type', [{ name: 'x', type: 'kafka' }], undefined, instance, 'outputs[0].type'],
         ['an mqtt output in the cloud', [{ name: 'x', type: 'mqtt', mqtt: { brokerUrl: 'tcp://b' } }], undefined, cloud, 'outputs[0].type'],
         ['a stdout output in the cloud', [{ name: 'x', type: 'stdout' }], undefined, cloud, 'outputs[0].type'],
@@ -58,6 +68,8 @@ describe('validateSourceOutputs (AIW-195)', () => {
         ['a webhook that is not a url', [hook({ webhook: { url: 'not a url' } })], undefined, instance, 'outputs[0].webhook.url'],
         ['an mqtt output without a broker', [{ name: 'x', type: 'mqtt', mqtt: {} }], undefined, instance, 'outputs[0].mqtt.brokerUrl'],
         ['an mqtt qos above 2', [{ name: 'x', type: 'mqtt', mqtt: { brokerUrl: 'tcp://b', qos: 3 } }], undefined, instance, 'outputs[0].mqtt.qos'],
+        ['a negative mqtt qos', [{ name: 'x', type: 'mqtt', mqtt: { brokerUrl: 'tcp://b', qos: -1 } }], undefined, instance, 'outputs[0].mqtt.qos'],
+        ['a fractional mqtt qos', [{ name: 'x', type: 'mqtt', mqtt: { brokerUrl: 'tcp://b', qos: 1.5 } }], undefined, instance, 'outputs[0].mqtt.qos'],
         ['a nats output without a url', [{ name: 'x', type: 'nats', nats: {} }], undefined, instance, 'outputs[0].nats.url'],
         ['a batch on an mqtt output', [{ name: 'x', type: 'mqtt', mqtt: { brokerUrl: 'tcp://b' }, batch: { maxEvents: 2 } }], undefined, instance, 'outputs[0].batch'],
         ['a batch of no events', [hook({ batch: { maxEvents: 0 } })], undefined, instance, 'outputs[0].batch.maxEvents'],

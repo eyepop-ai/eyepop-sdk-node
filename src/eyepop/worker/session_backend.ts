@@ -329,6 +329,7 @@ export class SessionBackend implements WorkerBackend {
 
     private async uploadGroup(paths: string[], params: ProcessParams): Promise<ResultStream> {
         this.refuseUploadOutputs(params)
+        await this.ensureTransientPipelineStarted()
         const client = this.ctx.client()
         const limit = this.ctx.limit()
         if (!this._baseUrl || !this._pipelineId || !client) {
@@ -352,6 +353,7 @@ export class SessionBackend implements WorkerBackend {
 
     private async uploadStreamGroup(streams: Array<ReadableStream<Uint8Array> | Blob | BufferSource>, mimeTypes: string[] | undefined, params: ProcessParams): Promise<ResultStream> {
         this.refuseUploadOutputs(params)
+        await this.ensureTransientPipelineStarted()
         const client = this.ctx.client()
         const limit = this.ctx.limit()
         if (!this._baseUrl || !this._pipelineId || !client) {
@@ -372,6 +374,7 @@ export class SessionBackend implements WorkerBackend {
     }
 
     private async loadFromGroup(urls: string[], params: ProcessParams): Promise<ResultStream> {
+        await this.ensureTransientPipelineStarted()
         const client = this.ctx.client()
         const limit = this.ctx.limit()
         if (!this._baseUrl || !this._pipelineId || !client) {
@@ -792,6 +795,11 @@ export class SessionBackend implements WorkerBackend {
     /** A relayed pipeline's pop does not change: stop it and start another with the new pop. */
     private async changeRelayedPop(pop: Pop): Promise<void> {
         const previousPop = this.ctx.options.pop
+        // a start in flight would otherwise finish after the delete check and leave its pipeline, of the old pop, in
+        // use; a failed one leaves nothing to replace, and its own caller reports the error
+        if (this._relayStart) {
+            await this._relayStart.catch(() => undefined)
+        }
         if (this._pipelineId) {
             await this.deleteTransientPipeline(this._pipelineId)
         }
