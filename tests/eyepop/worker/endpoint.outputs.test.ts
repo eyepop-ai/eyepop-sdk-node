@@ -358,6 +358,37 @@ describe('source outputs and relayed pipelines (AIW-195)', () => {
             expect(firstStop).toHaveBeenCalledTimes(1)
         })
 
+        test('two changePop calls at once replace the pipeline one after the other', async () => {
+            const creates: any[] = []
+            server.post('/pipelines').mockImplementation(async ctx => {
+                // @ts-ignore
+                creates.push(ctx.request.body)
+                const n = creates.length
+                await new Promise(resolve => setTimeout(resolve, 10))
+                ctx.status = 200
+                ctx.response.headers['content-type'] = 'application/json'
+                ctx.body = JSON.stringify({ id: `relayed-${n}` })
+            })
+            const stops = [1, 2, 3].map(n =>
+                server.delete(`/pipelines/relayed-${n}`).mockImplementation(ctx => {
+                    ctx.status = 204
+                }),
+            )
+            const COUNTER: Pop = { components: [{ type: 'inference', ability: 'eyepop.counter:latest' } as any] }
+            const endpoint = localEndpoint()
+            try {
+                await endpoint.connect()
+                await Promise.all([endpoint.changePop(VEHICLE), endpoint.changePop(COUNTER)])
+                expect((await endpoint.session()).pipelineId).toBe('relayed-3')
+                expect(endpoint.pop()).toEqual(COUNTER)
+            } finally {
+                await endpoint.disconnect()
+            }
+            expect(creates.map(create => create['pop'])).toEqual([PERSON, VEHICLE, COUNTER])
+            // each pipeline is stopped once: none is left to idle out, none is deleted twice
+            stops.forEach(stop => expect(stop).toHaveBeenCalledTimes(1))
+        })
+
         test('a group request after a failed changePop starts a relayed pipeline of the previous pop again', async () => {
             const creates: any[] = []
             server.post('/pipelines').mockImplementation(ctx => {

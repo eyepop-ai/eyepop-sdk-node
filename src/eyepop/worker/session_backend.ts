@@ -130,6 +130,8 @@ export class SessionBackend implements WorkerBackend {
     private _pipelineCreatePromise: Promise<string> | null = null
     // The start of a relayed pipeline in flight, which concurrent jobs share.
     private _relayStart: Promise<void> | null = null
+    // The relayed changePop calls, in order; each runs once the one before it settled.
+    private _relayChange: Promise<void> = Promise.resolve()
 
     // An upload ignores mediaCacheReencode; the endpoint says so once.
     private _warnedUploadReencode = false
@@ -792,8 +794,17 @@ export class SessionBackend implements WorkerBackend {
         this.setTransientPipelinePop()
     }
 
-    /** A relayed pipeline's pop does not change: stop it and start another with the new pop. */
+    /**
+     * A relayed pipeline's pop does not change: stop it and start another with the new pop. Calls run one after
+     * another, each after the one before it is done, failed or not, so two never replace the same pipeline.
+     */
     private async changeRelayedPop(pop: Pop): Promise<void> {
+        const replacement = this._relayChange.then(() => this.replaceRelayedPipeline(pop))
+        this._relayChange = replacement.catch(() => undefined)
+        await replacement
+    }
+
+    private async replaceRelayedPipeline(pop: Pop): Promise<void> {
         const previousPop = this.ctx.options.pop
         // a start in flight would otherwise finish after the delete check and leave its pipeline, of the old pop, in
         // use; a failed one leaves nothing to replace, and its own caller reports the error
