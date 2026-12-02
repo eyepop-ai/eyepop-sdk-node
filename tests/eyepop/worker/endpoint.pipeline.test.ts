@@ -1008,6 +1008,28 @@ describe('pipeline mode (SDK-27)', () => {
             await within(ep.disconnect())
         })
 
+        test('a stream whose job is cancelled while it waits for credit is cancelled', async () => {
+            fake.returnCredit = false
+            fake.window = 4
+            const ep = endpoint({ pipelineSockets: 1 })
+            await ep.connect()
+            let cancelled = false
+            const big = new ReadableStream<Uint8Array>({
+                start(controller) {
+                    controller.enqueue(new TextEncoder().encode('more than four bytes'))
+                },
+                cancel() {
+                    cancelled = true
+                },
+            })
+            const job = await ep.process({ source: { stream: big, mimeType: 'video/mp4' } })
+            await within(eventually(() => (only().media.get(sources(only())[0]?.['id'])?.get(null)?.length ?? 0) === 4))
+            job.cancel()
+            expect(await within(all(job))).toEqual([])
+            await within(eventually(() => cancelled))
+            await within(ep.disconnect())
+        })
+
         test('a pipeline API that refuses the late uploaded fails neither a job nor the socket', async () => {
             fake.failUploadAfter = 4
             fake.dropEndedUploads = true

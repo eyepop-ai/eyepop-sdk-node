@@ -1466,6 +1466,7 @@ async function* pieces(body: UploadBody, stop?: Promise<void>): AsyncGenerator<U
     } else {
         const reader = (body as ReadableStream<Uint8Array>).getReader()
         const stopped = stop?.then((): typeof STOPPED => STOPPED)
+        let finished = false
         try {
             while (true) {
                 const read = reader.read()
@@ -1473,11 +1474,13 @@ async function* pieces(body: UploadBody, stop?: Promise<void>): AsyncGenerator<U
                 if (next === STOPPED) {
                     // The upload ended: its source ended or its job was cancelled. Nothing reads the
                     // stream after this, so it is cancelled rather than left waiting.
+                    finished = true
                     await reader.cancel().catch(() => undefined)
                     throw new UploadEnded()
                 }
                 const { value, done } = next
                 if (done) {
+                    finished = true
                     return
                 }
                 if (value !== undefined && value.length > 0) {
@@ -1485,6 +1488,11 @@ async function* pieces(body: UploadBody, stop?: Promise<void>): AsyncGenerator<U
                 }
             }
         } finally {
+            if (!finished) {
+                // Left before its end, such as an upload that ended while it waited for credit: the producer is
+                // cancelled, without waiting for it, so that one that never settles cannot hold up the job's end.
+                reader.cancel().catch(() => undefined)
+            }
             reader.releaseLock()
         }
     }
