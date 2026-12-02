@@ -432,6 +432,38 @@ describe('pipeline mode (SDK-27)', () => {
         const media = (id: string): string | undefined =>
             fake.sockets.map(socket => socket.media.get(id)?.get(null)?.toString()).find(m => m !== undefined)
 
+        test('a live upload refused overloaded goes again with its whole stream', async () => {
+            fake.overloadedLive = 1
+            const ep = endpoint()
+            await ep.connect()
+            expect(await first(await ep.process({ source: { stream: camera('whole ', 'stream'), mimeType: 'video/mp2t', live: true, realTime: true } }))).toEqual(prediction(0))
+            await ep.disconnect()
+            const [refused, retried] = allSources()
+            expect(media(refused?.['id'])).toBeUndefined()
+            expect(media(retried?.['id'])).toBe('whole stream')
+        })
+
+        test('a live upload refused overloaded whose next socket is refused cancels its stream unread', async () => {
+            fake.overloadedLive = 1
+            const ep = endpoint()
+            await ep.connect()
+            fake.upgradeAnswers.push({ status: 404 })
+            let pulled = false
+            let cancelled = false
+            const stream = new ReadableStream<Uint8Array>({
+                pull() {
+                    pulled = true
+                },
+                cancel() {
+                    cancelled = true
+                },
+            }, { highWaterMark: 0 })
+            await expect(all(await ep.process({ source: { stream, mimeType: 'video/mp2t', live: true } }))).rejects.toThrow()
+            await eventually(() => cancelled)
+            expect(pulled).toBe(false)
+            await ep.disconnect()
+        })
+
         test('a live upload marked realTime says so; one that is not stays paced', async () => {
             const ep = endpoint()
             await ep.connect()

@@ -201,8 +201,8 @@ class OpenSource {
     endedBefore = 0
     // Whether its setSource said realTime.
     realTime = false
-    // Set when it was refused for realTime and its job sends it again, so its unread streams are kept.
-    retrying = false
+    // How many of its job's media its upload opened, in member order.
+    opened = 0
 
     constructor(readonly id: string) {}
 
@@ -1002,13 +1002,22 @@ export class PipelineBackend implements WorkerBackend {
      * the caller's own stream, which cannot be read twice, the refusal stands.
      */
     private async run(job: PipelineJob): Promise<void> {
+        const read = { opened: 0 }
+        try {
+            await this.attempts(job, read)
+        } finally {
+            // No attempt follows: a stream of the caller's that none opened is cancelled unread, as one being read
+            // is when its upload ends. Until then it is kept for the next attempt (overloaded, realTime).
+            cancelUnread(job.media.slice(read.opened))
+        }
+    }
+
+    /** Each attempt of `run`; `read.opened` counts the job's media any attempt opened. */
+    private async attempts(job: PipelineJob, read: { opened: number }): Promise<void> {
         let retried = false
         while (true) {
             const sent = await this.inOrder(() => this.setSource(job))
             if (sent === null) {
-                // Cancelled before it was sent, or before it went again without realTime: no attempt read
-                // the caller's streams (a stream is never sent twice otherwise), so each is cancelled unread.
-                cancelUnread(job.media)
                 return
             }
             const { socket, source } = sent
@@ -1033,13 +1042,13 @@ export class PipelineBackend implements WorkerBackend {
                     throw error
                 }
                 refused = 'realTime'
-                source.retrying = true
             } finally {
                 job.openSource = null
                 job.stopOnPipeline = null
                 socket.sources.delete(source.id)
                 source.uploads.forEach(upload => upload.end())
                 await uploading
+                read.opened = Math.max(read.opened, source.opened)
                 await (whip as SocketWhip | null)?.close()
             }
             if (refused === null) {
@@ -1177,13 +1186,12 @@ export class PipelineBackend implements WorkerBackend {
         const keys = uploadKeys(job)
         let key: number | null = null
         let credit: Credit | undefined
-        let opened = 0
         try {
             for (let i = 0; i < keys.length; i++) {
                 key = keys[i] as number | null
                 credit = source.uploads.get(key) as Credit
                 await credit.sent()
-                opened = i + 1
+                source.opened = i + 1
                 for await (let piece of pieces(await (job.media[i] as Media).open(), credit.whenEnded)) {
                     while (piece.length > 0) {
                         const n = await credit.take(Math.min(piece.length, CHUNK_BYTES))
@@ -1201,11 +1209,6 @@ export class PipelineBackend implements WorkerBackend {
             if (credit !== undefined && credit.sending && !credit.uploaded) {
                 credit.uploaded = true
                 this.lateUploaded(socket, source.id, key)
-            }
-            if (!source.retrying) {
-                // The job is over: a stream of the caller's it never read is cancelled, as one it was reading is.
-                // Not awaited, so that a cancel that never settles cannot hold back the error below.
-                cancelUnread(job.media.slice(opened))
             }
             if (!(error instanceof UploadEnded)) {
                 // The source ended or the socket closed in any other case; the job reports how.
