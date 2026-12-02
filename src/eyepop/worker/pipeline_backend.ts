@@ -302,6 +302,8 @@ interface Media {
     readonly size: number | undefined
     // A stream of the caller's, which can be read only once.
     readonly once?: boolean
+    // Lets go of what the media holds before any open, such as a path's file already opened when it resolved.
+    readonly release?: () => Promise<void>
 }
 
 /** A job: one source on the endpoint's socket, its predictions read as an async iterable. */
@@ -992,6 +994,12 @@ export class PipelineBackend implements WorkerBackend {
                 }
                 return (await resolve()).stream
             },
+            release: async () => {
+                if (firstPending) {
+                    firstPending = false
+                    await cancelBody(first.stream)
+                }
+            },
         }
     }
 
@@ -1325,14 +1333,15 @@ class SocketWhip {
  * background and never rejects: a cancel that never settles holds nothing up.
  */
 function cancelUnread(media: Media[]): void {
-    for (const m of media.filter(m => m.once)) {
-        m.open()
-            .then(async body => {
-                if (typeof ReadableStream !== 'undefined' && body instanceof ReadableStream && !body.locked) {
-                    await body.cancel()
-                }
-            })
-            .catch(() => undefined)
+    for (const m of media) {
+        const released = m.release !== undefined ? m.release() : m.once ? m.open().then(cancelBody) : Promise.resolve()
+        released.catch(() => undefined)
+    }
+}
+
+async function cancelBody(body: UploadBody): Promise<void> {
+    if (typeof ReadableStream !== 'undefined' && body instanceof ReadableStream && !body.locked) {
+        await body.cancel()
     }
 }
 

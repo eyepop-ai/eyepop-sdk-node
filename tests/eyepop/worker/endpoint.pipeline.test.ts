@@ -464,6 +464,21 @@ describe('pipeline mode (SDK-27)', () => {
             await ep.disconnect()
         })
 
+        test('a path refused before its send lets go of its opened file', async () => {
+            fake.refusals = ['invalid_request']
+            let cancelled = false
+            const resolvePath = async () => ({
+                stream: new ReadableStream<Uint8Array>({ cancel: () => void (cancelled = true) }, { highWaterMark: 0 }),
+                mimeType: 'video/mp4',
+                size: undefined,
+            })
+            const ep = endpoint({ platformSupport: { resolvePath } })
+            await ep.connect()
+            await expect(all(await ep.process({ source: { path: '/a/clip.mp4' } }))).rejects.toThrow(PipelineCommandError)
+            await eventually(() => cancelled)
+            await ep.disconnect()
+        })
+
         test('a live upload marked realTime says so; one that is not stays paced', async () => {
             const ep = endpoint()
             await ep.connect()
