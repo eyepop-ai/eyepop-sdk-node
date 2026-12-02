@@ -83,6 +83,8 @@ export class FakePipelineApi {
     milliComputeUnits: number | null = null
     // False plays a pipeline API from before stopSource, which answers it unknown_command.
     knowsStopSource = true
+    // False plays a pipeline API from before eyepop-pipeline#480, which refuses realTime as an unknown member.
+    knowsRealTime = true
     pipelineApiUrl: string | null | undefined = undefined
     exchanges: Array<string | undefined> = []
     exchangeQueries: string[] = []
@@ -379,6 +381,17 @@ class Run {
 
     private setSource(command: Message, combined: Buffer | null): void {
         const id = command['id']
+        if ('realTime' in command) {
+            if (!this._fake.knowsRealTime) {
+                // as eyepop-worker 4.31.1 and older answer it: setSource is decoded strictly
+                this.send({ type: 'error', id, error: 'invalid_request', message: 'json: unknown field "realTime"' })
+                return
+            }
+            if (command['live'] !== true || command['upload'] === undefined) {
+                this.send({ type: 'error', id, error: 'invalid_request', message: 'realTime is taken on a live upload only' })
+                return
+            }
+        }
         const refusal = this._fake.refusals.shift()
         if (refusal !== undefined) {
             this.send({ type: 'error', id, error: refusal, message: 'refused' })

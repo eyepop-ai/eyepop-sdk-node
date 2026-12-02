@@ -412,6 +412,136 @@ describe('pipeline mode (SDK-27)', () => {
         expect(warnings.some(line => line.includes('12.0 s without a keyframe'))).toBe(true)
     })
 
+    describe('realTime (eyepop-pipeline#480)', () => {
+        function camera(...pieces: string[]): ReadableStream<Uint8Array> {
+            return new ReadableStream<Uint8Array>({
+                start(controller) {
+                    pieces.forEach(piece => controller.enqueue(new TextEncoder().encode(piece)))
+                    controller.close()
+                },
+            })
+        }
+
+        async function first(stream: ResultStream): Promise<Prediction | undefined> {
+            const result = (await stream[Symbol.asyncIterator]().next()).value
+            stream.cancel()
+            return result
+        }
+
+        const allSources = (): Record<string, any>[] => fake.sockets.flatMap(socket => sources(socket))
+        const media = (id: string): string | undefined =>
+            fake.sockets.map(socket => socket.media.get(id)?.get(null)?.toString()).find(m => m !== undefined)
+
+        test('a live upload refused overloaded goes again with its whole stream', async () => {
+            fake.overloadedLive = 1
+            const ep = endpoint()
+            await ep.connect()
+            expect(await first(await ep.process({ source: { stream: camera('whole ', 'stream'), mimeType: 'video/mp2t', live: true, realTime: true } }))).toEqual(prediction(0))
+            await ep.disconnect()
+            const [refused, retried] = allSources()
+            expect(media(refused?.['id'])).toBeUndefined()
+            expect(media(retried?.['id'])).toBe('whole stream')
+        })
+
+        test('a live upload refused overloaded whose next socket is refused cancels its stream unread', async () => {
+            fake.overloadedLive = 1
+            const ep = endpoint()
+            await ep.connect()
+            fake.upgradeAnswers.push({ status: 404 })
+            let pulled = false
+            let cancelled = false
+            const stream = new ReadableStream<Uint8Array>({
+                pull() {
+                    pulled = true
+                },
+                cancel() {
+                    cancelled = true
+                },
+            }, { highWaterMark: 0 })
+            await expect(all(await ep.process({ source: { stream, mimeType: 'video/mp2t', live: true } }))).rejects.toThrow()
+            await eventually(() => cancelled)
+            expect(pulled).toBe(false)
+            await ep.disconnect()
+        })
+
+        test('a path refused before its send lets go of its opened file', async () => {
+            fake.refusals = ['invalid_request']
+            let cancelled = false
+            const resolvePath = async () => ({
+                stream: new ReadableStream<Uint8Array>({ cancel: () => void (cancelled = true) }, { highWaterMark: 0 }),
+                mimeType: 'video/mp4',
+                size: undefined,
+            })
+            const ep = endpoint({ platformSupport: { resolvePath } })
+            await ep.connect()
+            await expect(all(await ep.process({ source: { path: '/a/clip.mp4' } }))).rejects.toThrow(PipelineCommandError)
+            await eventually(() => cancelled)
+            await ep.disconnect()
+        })
+
+        test('a live upload marked realTime says so; one that is not stays paced', async () => {
+            const ep = endpoint()
+            await ep.connect()
+            expect(await first(await ep.process({ source: { stream: camera('ts ', 'bytes'), mimeType: 'video/mp2t', live: true, realTime: true } }))).toEqual(prediction(0))
+            expect(await first(await ep.process({ source: { stream: camera('recorded'), mimeType: 'video/mp2t', live: true } }))).toEqual(prediction(0))
+            await all(await ep.process({ source: { stream: camera('file'), mimeType: 'video/mp2t' } }))
+            await ep.disconnect()
+            // a live source holds its socket, so each went on its own: find them by their bytes
+            const by = (bytes: string) => allSources().find(source => media(source['id']) === bytes) as Record<string, any>
+            const [marked, live, file] = [by('ts bytes'), by('recorded'), by('file')]
+            expect([marked['live'], marked['realTime']]).toEqual([true, true])
+            expect(live['live']).toBe(true)
+            expect('realTime' in live).toBe(false)
+            expect('live' in file || 'realTime' in file).toBe(false)
+            expect(warnings).toEqual([])
+        })
+
+        test('realTime without live rejects before anything is sent', async () => {
+            const ep = endpoint()
+            await ep.connect()
+            await expect(ep.process({ source: { stream: camera('x'), mimeType: 'video/mp2t', realTime: true } })).rejects.toThrow(/live/)
+            await ep.disconnect()
+            expect(allSources()).toEqual([])
+        })
+
+        test('an older pipeline API gets the live upload again without realTime, and the stream loses no bytes', async () => {
+            fake.knowsRealTime = false
+            const ep = endpoint()
+            await ep.connect()
+            expect(await first(await ep.process({ source: { stream: camera('first ', 'camera'), mimeType: 'video/mp2t', live: true, realTime: true } }))).toEqual(prediction(0))
+            expect(await first(await ep.process({ source: { stream: camera('second'), mimeType: 'video/mp2t', live: true, realTime: true } }))).toEqual(prediction(0))
+            await ep.disconnect()
+            const [refused, ...sent] = allSources()
+            expect(refused?.['realTime']).toBe(true)
+            expect(media(refused?.['id'])).toBeUndefined()
+            expect(sent.map(source => 'realTime' in source)).toEqual([false, false])
+            expect(sent.map(source => media(source['id'])).sort()).toEqual(['first camera', 'second'])
+            expect(warnings.filter(line => line.includes('does not take realTime'))).toHaveLength(1)
+        })
+
+        test('live uploads refused together for realTime each go again', async () => {
+            fake.knowsRealTime = false
+            const ep = endpoint()
+            await ep.connect()
+            const jobs = await Promise.all([0, 1].map(n => ep.process({ source: { stream: camera(`cam ${n}`), mimeType: 'video/mp2t', live: true, realTime: true } })))
+            for (const job of jobs) {
+                expect(await first(job)).toEqual(prediction(0))
+            }
+            await ep.disconnect()
+            expect(allSources().filter(source => !('realTime' in source))).toHaveLength(2)
+            expect(warnings.filter(line => line.includes('does not take realTime'))).toHaveLength(1)
+        })
+
+        test('another invalid_request on a realTime upload still rejects', async () => {
+            fake.refusals = ['invalid_request']
+            const ep = endpoint()
+            await ep.connect()
+            await expect(all(await ep.process({ source: { stream: camera('x'), mimeType: 'video/mp2t', live: true, realTime: true } }))).rejects.toThrow(PipelineCommandError)
+            await ep.disconnect()
+            expect(allSources()).toHaveLength(1)
+        })
+    })
+
     test('videoMode goes on an upload’s setSource (AWSU-317)', async () => {
         const ep = endpoint()
         await ep.connect()
@@ -809,6 +939,95 @@ describe('pipeline mode (SDK-27)', () => {
             await within(ep.disconnect())
             expect(only().commands).toContainEqual({ type: 'stopSource', id })
             expect(only().commands).toContainEqual({ type: 'uploaded', id })
+        })
+
+        test('a stream whose job is cancelled before its send is cancelled, never read', async () => {
+            fake.returnCredit = true
+            fake.window = 16
+            const ep = endpoint({ pipelineSockets: 1 })
+            await ep.connect()
+            // the first upload holds the socket's upload line, so the second waits for its send
+            const holding = await ep.process({ source: { stream: stalled('four'), mimeType: 'video/mp4' } })
+            await within(eventually(() => (only().media.get(sources(only())[0]?.['id'])?.get(null)?.length ?? 0) === 4))
+            let pulled = false
+            let cancelledWith: unknown = 'not cancelled'
+            const waiting = new ReadableStream<Uint8Array>({
+                pull() {
+                    pulled = true
+                },
+                cancel(reason) {
+                    cancelledWith = reason
+                },
+            }, { highWaterMark: 0 })
+            const second = await ep.process({ source: { stream: waiting, mimeType: 'video/mp4' } })
+            await within(eventually(() => sources(only()).length === 2))
+            second.cancel()
+            expect(await within(all(second))).toEqual([])
+            await within(eventually(() => cancelledWith !== 'not cancelled'))
+            expect(pulled).toBe(false)
+            holding.cancel()
+            await within(all(holding))
+            await within(ep.disconnect())
+        })
+
+        test('a stream whose job is cancelled before its setSource goes is cancelled, never read', async () => {
+            fake.popDelayMs = 300
+            const ep = endpoint({ pipelineSockets: 1 })
+            await ep.connect()
+            let pulled = false
+            let cancelled = false
+            const waiting = new ReadableStream<Uint8Array>({
+                pull() {
+                    pulled = true
+                },
+                cancel() {
+                    cancelled = true
+                },
+            }, { highWaterMark: 0 })
+            // a pop change holds the send chain, so the job waits before its setSource
+            const changing = ep.changePop(VEHICLE)
+            const job = await ep.process({ source: { stream: waiting, mimeType: 'video/mp4' } })
+            job.cancel()
+            expect(await within(all(job))).toEqual([])
+            await within(eventually(() => cancelled))
+            expect(pulled).toBe(false)
+            await changing
+            await within(ep.disconnect())
+            expect(sources(only())).toEqual([])
+        })
+
+        test('a stream whose cancel never settles does not hold back its job\'s end', async () => {
+            fake.returnCredit = true
+            fake.window = 16
+            fake.failUploadAfter = 4
+            const ep = endpoint({ pipelineSockets: 1 })
+            await ep.connect()
+            const never = new ReadableStream<Uint8Array>({ cancel: () => new Promise<void>(() => undefined) }, { highWaterMark: 0 })
+            const job = await ep.uploadStreamGroup([streamOf('ten bytes!'), never], ['image/jpeg', 'image/jpeg'])
+            await expect(within(all(job))).rejects.toThrow(PipelineSourceError)
+            await within(ep.disconnect())
+        })
+
+        test('a stream whose job is cancelled while it waits for credit is cancelled', async () => {
+            fake.returnCredit = false
+            fake.window = 4
+            const ep = endpoint({ pipelineSockets: 1 })
+            await ep.connect()
+            let cancelled = false
+            const big = new ReadableStream<Uint8Array>({
+                start(controller) {
+                    controller.enqueue(new TextEncoder().encode('more than four bytes'))
+                },
+                cancel() {
+                    cancelled = true
+                },
+            })
+            const job = await ep.process({ source: { stream: big, mimeType: 'video/mp4' } })
+            await within(eventually(() => (only().media.get(sources(only())[0]?.['id'])?.get(null)?.length ?? 0) === 4))
+            job.cancel()
+            expect(await within(all(job))).toEqual([])
+            await within(eventually(() => cancelled))
+            await within(ep.disconnect())
         })
 
         test('a pipeline API that refuses the late uploaded fails neither a job nor the socket', async () => {

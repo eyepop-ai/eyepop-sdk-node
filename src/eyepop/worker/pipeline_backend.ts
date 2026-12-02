@@ -160,6 +160,20 @@ class Credit {
         this.wake()
     }
 
+    /**
+     * Settles once the server sent the upload's `send`, before a byte of it is read; throws `UploadEnded` if the
+     * source ended first. A source the pipeline API refuses never gets one, so the caller's stream is neither read
+     * nor cancelled and can go again (the realTime fallback).
+     */
+    async sent(): Promise<void> {
+        while (!this.sending && !this._ended) {
+            await new Promise<void>(resolve => (this._waiter = resolve))
+        }
+        if (this._ended) {
+            throw new UploadEnded()
+        }
+    }
+
     async take(most: number): Promise<number> {
         while (this._credit <= 0 && !this._ended) {
             await new Promise<void>(resolve => (this._waiter = resolve))
@@ -185,6 +199,10 @@ class OpenSource {
     readonly uploads = new Map<number | null, Credit>()
     // The socket's ended count when the setSource went out.
     endedBefore = 0
+    // Whether its setSource said realTime.
+    realTime = false
+    // How many of its job's media its upload opened, in member order.
+    opened = 0
 
     constructor(readonly id: string) {}
 
@@ -284,6 +302,8 @@ interface Media {
     readonly size: number | undefined
     // A stream of the caller's, which can be read only once.
     readonly once?: boolean
+    // Lets go of what the media holds before any open, such as a path's file already opened when it resolved.
+    readonly release?: () => Promise<void>
 }
 
 /** A job: one source on the endpoint's socket, its predictions read as an async iterable. */
@@ -311,6 +331,8 @@ export class PipelineJob implements ResultStream {
         readonly mediaStream: MediaStream | undefined = undefined,
         // How the pipeline reads an upload; only an upload takes it.
         readonly videoMode: VideoMode | undefined = undefined,
+        // A live upload sent as it is captured (eyepop-pipeline#480).
+        readonly realTime: boolean = false,
     ) {}
 
     get cancelled(): boolean {
@@ -367,8 +389,12 @@ export class PipelineJob implements ResultStream {
         }
     }
 
-    command(id: string): Message {
+    /** The setSource; `realTime` false leaves the member out, for a pipeline API that refused it before. */
+    command(id: string, realTime = true): Message {
         const command: Message = { type: 'setSource', id, ...this.source }
+        if (this.realTime && realTime) {
+            command['realTime'] = true
+        }
         if (this.params.componentParams !== undefined) {
             command['params'] = this.params.componentParams
         }
@@ -463,6 +489,9 @@ export class PipelineBackend implements WorkerBackend {
     private _noExtraSocketUntil = 0
     // Reconnects at once since a source last played.
     private _reconnects = 0
+    // Set once the pipeline API refused realTime as a member it does not know: it predates
+    // eyepop-pipeline#480, and live uploads go without it from then on.
+    private _noRealTime = false
 
     constructor(private readonly ctx: WorkerContext) {
         this._currentPop = ctx.options.pop ?? null
@@ -924,8 +953,14 @@ export class PipelineBackend implements WorkerBackend {
             return new PipelineJob({ upload: { contentType: media.contentType } }, [media], false, params, undefined, (source as FileSource).videoMode)
         } else if ((source as StreamSource).stream !== undefined) {
             const stream = source as StreamSource
+            if (stream.realTime === true && stream.live !== true) {
+                // As the pipeline API answers it: realTime is taken on a live upload only.
+                throw new PipelineCommandError('invalid_request', 'realTime needs live: true: only a live upload is sent as it is captured')
+            }
+            const live = stream.live === true
             const media = bodyMedia(stream.stream, stream.mimeType, stream.size ?? knownSize(stream.stream))
-            return new PipelineJob({ upload: { contentType: media.contentType } }, [media], false, params, undefined, stream.videoMode)
+            const upload: Message = { upload: { contentType: media.contentType }, ...(live ? { live: true } : {}) }
+            return new PipelineJob(upload, [media], live, params, undefined, stream.videoMode, live && stream.realTime === true)
         } else if ((source as PathSource).path !== undefined) {
             const media = await this.pathMedia(source as PathSource)
             return new PipelineJob({ upload: { contentType: media.contentType } }, [media], false, params, undefined, (source as PathSource).videoMode)
@@ -959,6 +994,12 @@ export class PipelineBackend implements WorkerBackend {
                 }
                 return (await resolve()).stream
             },
+            release: async () => {
+                if (firstPending) {
+                    firstPending = false
+                    await cancelBody(first.stream)
+                }
+            },
         }
     }
 
@@ -969,6 +1010,18 @@ export class PipelineBackend implements WorkerBackend {
      * the caller's own stream, which cannot be read twice, the refusal stands.
      */
     private async run(job: PipelineJob): Promise<void> {
+        const read = { opened: 0 }
+        try {
+            await this.attempts(job, read)
+        } finally {
+            // No attempt follows: a stream of the caller's that none opened is cancelled unread, as one being read
+            // is when its upload ends. Until then it is kept for the next attempt (overloaded, realTime).
+            cancelUnread(job.media.slice(read.opened))
+        }
+    }
+
+    /** Each attempt of `run`; `read.opened` counts the job's media any attempt opened. */
+    private async attempts(job: PipelineJob, read: { opened: number }): Promise<void> {
         let retried = false
         while (true) {
             const sent = await this.inOrder(() => this.setSource(job))
@@ -978,7 +1031,7 @@ export class PipelineBackend implements WorkerBackend {
             const { socket, source } = sent
             const uploading = source.uploads.size > 0 ? this.upload(socket, source, job) : Promise.resolve()
             let whip: SocketWhip | null = null
-            let refused: string | null
+            let refused: string | null = null
             try {
                 refused = await this.follow(job, source, () => {
                     if (job.mediaStream !== undefined) {
@@ -992,16 +1045,30 @@ export class PipelineBackend implements WorkerBackend {
                         whip.start().catch(fail)
                     }
                 })
+            } catch (error) {
+                if (!(source.realTime && refusesRealTime(error))) {
+                    throw error
+                }
+                refused = 'realTime'
             } finally {
                 job.openSource = null
                 job.stopOnPipeline = null
                 socket.sources.delete(source.id)
                 source.uploads.forEach(upload => upload.end())
                 await uploading
+                read.opened = Math.max(read.opened, source.opened)
                 await (whip as SocketWhip | null)?.close()
             }
             if (refused === null) {
                 return
+            }
+            if (refused === 'realTime') {
+                // Every source refused for it goes again, not only the first: two can be in flight at once.
+                if (!this._noRealTime) {
+                    this._noRealTime = true
+                    this.ctx.logger.warn('the pipeline API does not take realTime (it predates eyepop-worker 4.31.2): live uploads go without it and are paced to their timestamps')
+                }
+                continue
             }
             if (refused === 'queue_full') {
                 if (socket.accepted.size === 0 && socket.ended === source.endedBefore) {
@@ -1057,7 +1124,8 @@ export class PipelineBackend implements WorkerBackend {
                 socket.sendJson({ type: 'stopSource', id: source.id })
             }
         }
-        const command = job.command(source.id)
+        const command = job.command(source.id, !this._noRealTime)
+        source.realTime = command['realTime'] === true
         if (combined === null) {
             socket.sendJson(command)
         } else {
@@ -1130,6 +1198,8 @@ export class PipelineBackend implements WorkerBackend {
             for (let i = 0; i < keys.length; i++) {
                 key = keys[i] as number | null
                 credit = source.uploads.get(key) as Credit
+                await credit.sent()
+                source.opened = i + 1
                 for await (let piece of pieces(await (job.media[i] as Media).open(), credit.whenEnded)) {
                     while (piece.length > 0) {
                         const n = await credit.take(Math.min(piece.length, CHUNK_BYTES))
@@ -1258,6 +1328,28 @@ class SocketWhip {
     }
 }
 
+/**
+ * Cancel each of the caller's streams among `media`, so that its producer can let go of what it holds. It runs in the
+ * background and never rejects: a cancel that never settles holds nothing up.
+ */
+function cancelUnread(media: Media[]): void {
+    for (const m of media) {
+        const released = m.release !== undefined ? m.release() : m.once ? m.open().then(cancelBody) : Promise.resolve()
+        released.catch(() => undefined)
+    }
+}
+
+async function cancelBody(body: UploadBody): Promise<void> {
+    if (typeof ReadableStream !== 'undefined' && body instanceof ReadableStream && !body.locked) {
+        await body.cancel()
+    }
+}
+
+/** A setSource a pipeline API older than realTime refused for the member, which it decodes strictly. */
+function refusesRealTime(error: unknown): boolean {
+    return error instanceof PipelineCommandError && error.error === 'invalid_request' && error.detail.includes('unknown field "realTime"')
+}
+
 /** The motion detection members a source's params set, as the setSource names them. */
 function motionFields(params: ProcessParams): Array<[string, unknown]> {
     const config = params.motionDetect
@@ -1374,6 +1466,7 @@ async function* pieces(body: UploadBody, stop?: Promise<void>): AsyncGenerator<U
     } else {
         const reader = (body as ReadableStream<Uint8Array>).getReader()
         const stopped = stop?.then((): typeof STOPPED => STOPPED)
+        let finished = false
         try {
             while (true) {
                 const read = reader.read()
@@ -1381,11 +1474,13 @@ async function* pieces(body: UploadBody, stop?: Promise<void>): AsyncGenerator<U
                 if (next === STOPPED) {
                     // The upload ended: its source ended or its job was cancelled. Nothing reads the
                     // stream after this, so it is cancelled rather than left waiting.
+                    finished = true
                     await reader.cancel().catch(() => undefined)
                     throw new UploadEnded()
                 }
                 const { value, done } = next
                 if (done) {
+                    finished = true
                     return
                 }
                 if (value !== undefined && value.length > 0) {
@@ -1393,6 +1488,11 @@ async function* pieces(body: UploadBody, stop?: Promise<void>): AsyncGenerator<U
                 }
             }
         } finally {
+            if (!finished) {
+                // Left before its end, such as an upload that ended while it waited for credit: the producer is
+                // cancelled, without waiting for it, so that one that never settles cannot hold up the job's end.
+                reader.cancel().catch(() => undefined)
+            }
             reader.releaseLock()
         }
     }

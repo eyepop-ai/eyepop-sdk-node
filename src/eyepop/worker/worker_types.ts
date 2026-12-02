@@ -62,6 +62,19 @@ export interface StreamSource {
     readonly mimeType: string
     readonly size?: number | undefined
     readonly videoMode?: VideoMode | undefined
+    /**
+     * A live upload: media that runs until it is stopped, such as a camera's MPEG-TS, rather than a file with an
+     * end. The pipeline drops frames it cannot keep up with instead of falling behind. Pipeline mode only.
+     */
+    readonly live?: boolean | undefined
+    /**
+     * A live upload sent as it is captured, such as a camera's MPEG-TS piped from the camera as it records. The
+     * pipeline then does not pace it to its timestamps again, so a stall in the sender does not stay on the
+     * stream's latency (eyepop-pipeline#480). Needs `live: true`. Leave it unset for a recorded file sent as live:
+     * unpaced, it plays as fast as it uploads. Pipeline mode only; needs eyepop-worker 4.31.2 or later, and an older
+     * pipeline API gets the upload again without it.
+     */
+    readonly realTime?: boolean | undefined
 }
 
 export interface PathSource {
