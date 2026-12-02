@@ -135,6 +135,7 @@ export class SessionBackend implements WorkerBackend {
 
     // An upload ignores mediaCacheReencode; the endpoint says so once.
     private _warnedUploadReencode = false
+    private _warnedLiveUpload = false
 
     constructor(private readonly ctx: WorkerContext) {}
 
@@ -446,6 +447,10 @@ export class SessionBackend implements WorkerBackend {
     private async uploadStream(source: StreamSource, params: ProcessParams): Promise<ResultStream> {
         this.refuseUploadOutputs(params)
         this.warnUploadReencode(params)
+        if ((source.live !== undefined || source.realTime !== undefined) && !this._warnedLiveUpload) {
+            this._warnedLiveUpload = true
+            this.ctx.logger.warn('live and realTime on a stream are sent in pipeline mode only and have no effect on a worker session')
+        }
         return await this.startConnected(
             async client =>
                 new UploadJob(source.stream, source.mimeType, source.size, source.videoMode, params, async () => this.session(), client, this.ctx.requestLogger, undefined, this.predictionVersion()),

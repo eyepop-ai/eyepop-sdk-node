@@ -32,6 +32,35 @@ const results = await endpoint.process({
 })
 ```
 
+### Live streams sent as they are captured
+
+A stream that runs until you stop it, such as a camera's MPEG-TS, is a live upload: set `live: true`. The pipeline
+paces a live upload to its own timestamps, so a recorded file sent as live plays at its own speed. A stream you send
+as it is captured is real time already: set `realTime: true` too, and the pipeline does not pace it again. Paced, a
+real-time stream keeps the length of any stall in the sender, a network hiccup or a slow first frame, on its latency
+for the rest of the stream (one 0.5 s stall left every later frame 0.5 s late).
+
+```typescript
+import { spawn } from 'node:child_process'
+import { Readable } from 'node:stream'
+
+const ffmpeg = spawn('ffmpeg', ['-i', 'rtsp://camera/stream', '-c', 'copy', '-f', 'mpegts', '-'])
+const job = await endpoint.process({
+    source: { stream: Readable.toWeb(ffmpeg.stdout), mimeType: 'video/mp2t', live: true, realTime: true },
+})
+for await (const prediction of job) {
+    console.log(prediction)
+}
+```
+
+- Both default to off. `realTime` without `live: true` rejects with `PipelineCommandError` `invalid_request` before
+  anything is sent. Never set `realTime` on a recorded file: unpaced, it plays as fast as it uploads.
+- Pipeline mode sends them as `"live": true` and `"realTime": true` with the upload's `setSource`. `realTime` needs
+  eyepop-worker 4.31.2 or later. An older pipeline API refuses the member; the SDK then sends the upload again
+  without it, as every later live upload on the endpoint, and logs a warning once. None of the stream is read
+  before the pipeline API takes the source, so the retry loses no bytes.
+- A worker session sends neither and warns once.
+
 ### Public URLs
 
 A URL is fetched by the platform, so nothing uploads from your application. [Source Types](../../platform/sources-and-options/sources.md) lists every scheme it accepts.

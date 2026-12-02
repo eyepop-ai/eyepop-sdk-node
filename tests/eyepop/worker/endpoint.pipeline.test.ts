@@ -412,6 +412,89 @@ describe('pipeline mode (SDK-27)', () => {
         expect(warnings.some(line => line.includes('12.0 s without a keyframe'))).toBe(true)
     })
 
+    describe('realTime (eyepop-pipeline#480)', () => {
+        function camera(...pieces: string[]): ReadableStream<Uint8Array> {
+            return new ReadableStream<Uint8Array>({
+                start(controller) {
+                    pieces.forEach(piece => controller.enqueue(new TextEncoder().encode(piece)))
+                    controller.close()
+                },
+            })
+        }
+
+        async function first(stream: ResultStream): Promise<Prediction | undefined> {
+            const result = (await stream[Symbol.asyncIterator]().next()).value
+            stream.cancel()
+            return result
+        }
+
+        const allSources = (): Record<string, any>[] => fake.sockets.flatMap(socket => sources(socket))
+        const media = (id: string): string | undefined =>
+            fake.sockets.map(socket => socket.media.get(id)?.get(null)?.toString()).find(m => m !== undefined)
+
+        test('a live upload marked realTime says so; one that is not stays paced', async () => {
+            const ep = endpoint()
+            await ep.connect()
+            expect(await first(await ep.process({ source: { stream: camera('ts ', 'bytes'), mimeType: 'video/mp2t', live: true, realTime: true } }))).toEqual(prediction(0))
+            expect(await first(await ep.process({ source: { stream: camera('recorded'), mimeType: 'video/mp2t', live: true } }))).toEqual(prediction(0))
+            await all(await ep.process({ source: { stream: camera('file'), mimeType: 'video/mp2t' } }))
+            await ep.disconnect()
+            // a live source holds its socket, so each went on its own: find them by their bytes
+            const by = (bytes: string) => allSources().find(source => media(source['id']) === bytes) as Record<string, any>
+            const [marked, live, file] = [by('ts bytes'), by('recorded'), by('file')]
+            expect([marked['live'], marked['realTime']]).toEqual([true, true])
+            expect(live['live']).toBe(true)
+            expect('realTime' in live).toBe(false)
+            expect('live' in file || 'realTime' in file).toBe(false)
+            expect(warnings).toEqual([])
+        })
+
+        test('realTime without live rejects before anything is sent', async () => {
+            const ep = endpoint()
+            await ep.connect()
+            await expect(ep.process({ source: { stream: camera('x'), mimeType: 'video/mp2t', realTime: true } })).rejects.toThrow(/live/)
+            await ep.disconnect()
+            expect(allSources()).toEqual([])
+        })
+
+        test('an older pipeline API gets the live upload again without realTime, and the stream loses no bytes', async () => {
+            fake.knowsRealTime = false
+            const ep = endpoint()
+            await ep.connect()
+            expect(await first(await ep.process({ source: { stream: camera('first ', 'camera'), mimeType: 'video/mp2t', live: true, realTime: true } }))).toEqual(prediction(0))
+            expect(await first(await ep.process({ source: { stream: camera('second'), mimeType: 'video/mp2t', live: true, realTime: true } }))).toEqual(prediction(0))
+            await ep.disconnect()
+            const [refused, ...sent] = allSources()
+            expect(refused?.['realTime']).toBe(true)
+            expect(media(refused?.['id'])).toBeUndefined()
+            expect(sent.map(source => 'realTime' in source)).toEqual([false, false])
+            expect(sent.map(source => media(source['id'])).sort()).toEqual(['first camera', 'second'])
+            expect(warnings.filter(line => line.includes('does not take realTime'))).toHaveLength(1)
+        })
+
+        test('live uploads refused together for realTime each go again', async () => {
+            fake.knowsRealTime = false
+            const ep = endpoint()
+            await ep.connect()
+            const jobs = await Promise.all([0, 1].map(n => ep.process({ source: { stream: camera(`cam ${n}`), mimeType: 'video/mp2t', live: true, realTime: true } })))
+            for (const job of jobs) {
+                expect(await first(job)).toEqual(prediction(0))
+            }
+            await ep.disconnect()
+            expect(allSources().filter(source => !('realTime' in source))).toHaveLength(2)
+            expect(warnings.filter(line => line.includes('does not take realTime'))).toHaveLength(1)
+        })
+
+        test('another invalid_request on a realTime upload still rejects', async () => {
+            fake.refusals = ['invalid_request']
+            const ep = endpoint()
+            await ep.connect()
+            await expect(all(await ep.process({ source: { stream: camera('x'), mimeType: 'video/mp2t', live: true, realTime: true } }))).rejects.toThrow(PipelineCommandError)
+            await ep.disconnect()
+            expect(allSources()).toHaveLength(1)
+        })
+    })
+
     test('videoMode goes on an upload’s setSource (AWSU-317)', async () => {
         const ep = endpoint()
         await ep.connect()

@@ -187,6 +187,7 @@ Each socket runs its own pipeline, which plays its sources one after another. Wh
 | | Pipeline mode |
 |---|---|
 | `path`, `file`, `stream` sources, `uploadGroup`, `uploadStreamGroup` | Uploads of known size up to 8 MiB go in one message, others in chunks as the pipeline reads them. |
+| `live`, `realTime` on a `stream` source | `live: true` makes the upload live: it goes in chunks on a socket of its own and runs until it is stopped. `realTime: true` says it is sent as it is captured, such as a camera's MPEG-TS, and the pipeline does not pace it to its timestamps again, so a sender stall does not stay on its latency; it needs `live: true` and eyepop-worker v4.31.2 or later. An older pipeline API refuses `realTime`: the upload goes again without it, and a warning is logged once. Both default to off; never set `realTime` on a recorded file. A worker session sends neither and warns once. |
 | `url`, `assetUuid` sources, `loadFromGroup` | Supported. An `rtsp://` or `rtmp://` url is live. |
 | `mediaStream` source | A WHIP ingress, signalled on the socket; the media goes over WebRTC. |
 | `componentParams`, `roi`, `camera`, `fps` | Supported. |
