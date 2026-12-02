@@ -2,8 +2,10 @@
 
 ## [Unreleased]
 
+## [4.5.0] - 2026-12-02
+
 ### Added
-- `TrackingComponent.predictionHorizonSeconds` (eyepop-instance#830, eyepop-pipeline#494): how long a track the detector lost keeps moving as it last moved; after it the track stands until it is matched again or `maxAgeSeconds` ends it. Unset keeps the worker's default, 0.5 s. `validatePop` rejects a negative or non-finite value before anything is sent. Needs a worker with eyepop-instance#830 and eyepop-pipeline#494; an older worker refuses a Pop that sets it.
+- `TrackingComponent.predictionHorizonSeconds` (eyepop-instance#830, eyepop-pipeline#494): how long a track the detector lost keeps moving as it last moved; after it the track stands until it is matched again or `maxAgeSeconds` ends it. Unset keeps the worker's default, 0.5 s. `validatePop` rejects a negative or non-finite value before anything is sent. Needs eyepop-worker 4.32.0 or later (eyepop-instance#830, eyepop-pipeline#494); an older worker refuses a Pop that sets it.
 
 ## [4.4.0] - 2026-12-02
 
