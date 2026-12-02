@@ -923,6 +923,44 @@ describe('pipeline mode (SDK-27)', () => {
             await within(ep.disconnect())
         })
 
+        test('a stream whose job is cancelled before its setSource goes is cancelled, never read', async () => {
+            fake.popDelayMs = 300
+            const ep = endpoint({ pipelineSockets: 1 })
+            await ep.connect()
+            let pulled = false
+            let cancelled = false
+            const waiting = new ReadableStream<Uint8Array>({
+                pull() {
+                    pulled = true
+                },
+                cancel() {
+                    cancelled = true
+                },
+            }, { highWaterMark: 0 })
+            // a pop change holds the send chain, so the job waits before its setSource
+            const changing = ep.changePop(VEHICLE)
+            const job = await ep.process({ source: { stream: waiting, mimeType: 'video/mp4' } })
+            job.cancel()
+            expect(await within(all(job))).toEqual([])
+            await within(eventually(() => cancelled))
+            expect(pulled).toBe(false)
+            await changing
+            await within(ep.disconnect())
+            expect(sources(only())).toEqual([])
+        })
+
+        test('a stream whose cancel never settles does not hold back its job\'s end', async () => {
+            fake.returnCredit = true
+            fake.window = 16
+            fake.failUploadAfter = 4
+            const ep = endpoint({ pipelineSockets: 1 })
+            await ep.connect()
+            const never = new ReadableStream<Uint8Array>({ cancel: () => new Promise<void>(() => undefined) }, { highWaterMark: 0 })
+            const job = await ep.uploadStreamGroup([streamOf('ten bytes!'), never], ['image/jpeg', 'image/jpeg'])
+            await expect(within(all(job))).rejects.toThrow(PipelineSourceError)
+            await within(ep.disconnect())
+        })
+
         test('a pipeline API that refuses the late uploaded fails neither a job nor the socket', async () => {
             fake.failUploadAfter = 4
             fake.dropEndedUploads = true

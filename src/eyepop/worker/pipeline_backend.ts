@@ -1006,6 +1006,9 @@ export class PipelineBackend implements WorkerBackend {
         while (true) {
             const sent = await this.inOrder(() => this.setSource(job))
             if (sent === null) {
+                // Cancelled before it was sent, or before it went again without realTime: no attempt read
+                // the caller's streams (a stream is never sent twice otherwise), so each is cancelled unread.
+                cancelUnread(job.media)
                 return
             }
             const { socket, source } = sent
@@ -1201,7 +1204,8 @@ export class PipelineBackend implements WorkerBackend {
             }
             if (!source.retrying) {
                 // The job is over: a stream of the caller's it never read is cancelled, as one it was reading is.
-                await cancelUnread(job.media.slice(opened))
+                // Not awaited, so that a cancel that never settles cannot hold back the error below.
+                cancelUnread(job.media.slice(opened))
             }
             if (!(error instanceof UploadEnded)) {
                 // The source ended or the socket closed in any other case; the job reports how.
@@ -1313,13 +1317,19 @@ class SocketWhip {
     }
 }
 
-/** Cancel each of the caller's streams among `media`, so that its producer can let go of what it holds. */
-async function cancelUnread(media: Media[]): Promise<void> {
+/**
+ * Cancel each of the caller's streams among `media`, so that its producer can let go of what it holds. It runs in the
+ * background and never rejects: a cancel that never settles holds nothing up.
+ */
+function cancelUnread(media: Media[]): void {
     for (const m of media.filter(m => m.once)) {
-        const body = await m.open()
-        if (typeof ReadableStream !== 'undefined' && body instanceof ReadableStream && !body.locked) {
-            await body.cancel().catch(() => undefined)
-        }
+        m.open()
+            .then(async body => {
+                if (typeof ReadableStream !== 'undefined' && body instanceof ReadableStream && !body.locked) {
+                    await body.cancel()
+                }
+            })
+            .catch(() => undefined)
     }
 }
 
