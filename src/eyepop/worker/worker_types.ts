@@ -281,6 +281,12 @@ export interface TrackingComponent extends BaseComponent {
     reidModelUuid?: string
     reidModel?: string
     maxAgeSeconds?: number
+    /**
+     * How long a track the detector lost keeps moving as it last moved; after
+     * it the track stands until it is matched again or `maxAgeSeconds` ends
+     * it. Unset keeps the worker's default, 0.5 s. Must not be negative.
+     */
+    predictionHorizonSeconds?: number
     iouThreshold?: number
     simThreshold?: number
     agnostic?: boolean
@@ -413,6 +419,13 @@ export function popSelects(pop: Pop | null | undefined): boolean {
 // select sits on a tracking component's forward is left to the worker
 function validateForwards(components: PopComponent[] | undefined): void {
     for (const component of components ?? []) {
+        if (component.type === PopComponentType.TRACKING) {
+            const horizon = (component as TrackingComponent).predictionHorizonSeconds
+            // the worker refuses a negative horizon as an invalid Pop
+            if (horizon !== undefined && !(Number.isFinite(horizon) && horizon >= 0)) {
+                throw new Error('predictionHorizonSeconds must be a finite number of seconds, not negative')
+            }
+        }
         const operator = component.forward?.operator
         if (operator !== undefined) {
             validateSelectOperator(operator)
