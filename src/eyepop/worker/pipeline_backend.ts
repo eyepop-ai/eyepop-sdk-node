@@ -201,6 +201,8 @@ class OpenSource {
     endedBefore = 0
     // Whether its setSource said realTime.
     realTime = false
+    // Set when it was refused for realTime and its job sends it again, so its unread streams are kept.
+    retrying = false
 
     constructor(readonly id: string) {}
 
@@ -1028,6 +1030,7 @@ export class PipelineBackend implements WorkerBackend {
                     throw error
                 }
                 refused = 'realTime'
+                source.retrying = true
             } finally {
                 job.openSource = null
                 job.stopOnPipeline = null
@@ -1171,11 +1174,13 @@ export class PipelineBackend implements WorkerBackend {
         const keys = uploadKeys(job)
         let key: number | null = null
         let credit: Credit | undefined
+        let opened = 0
         try {
             for (let i = 0; i < keys.length; i++) {
                 key = keys[i] as number | null
                 credit = source.uploads.get(key) as Credit
                 await credit.sent()
+                opened = i + 1
                 for await (let piece of pieces(await (job.media[i] as Media).open(), credit.whenEnded)) {
                     while (piece.length > 0) {
                         const n = await credit.take(Math.min(piece.length, CHUNK_BYTES))
@@ -1193,6 +1198,10 @@ export class PipelineBackend implements WorkerBackend {
             if (credit !== undefined && credit.sending && !credit.uploaded) {
                 credit.uploaded = true
                 this.lateUploaded(socket, source.id, key)
+            }
+            if (!source.retrying) {
+                // The job is over: a stream of the caller's it never read is cancelled, as one it was reading is.
+                await cancelUnread(job.media.slice(opened))
             }
             if (!(error instanceof UploadEnded)) {
                 // The source ended or the socket closed in any other case; the job reports how.
@@ -1301,6 +1310,16 @@ class SocketWhip {
         const pc = this._pc
         this._pc = null
         pc?.close()
+    }
+}
+
+/** Cancel each of the caller's streams among `media`, so that its producer can let go of what it holds. */
+async function cancelUnread(media: Media[]): Promise<void> {
+    for (const m of media.filter(m => m.once)) {
+        const body = await m.open()
+        if (typeof ReadableStream !== 'undefined' && body instanceof ReadableStream && !body.locked) {
+            await body.cancel().catch(() => undefined)
+        }
     }
 }
 

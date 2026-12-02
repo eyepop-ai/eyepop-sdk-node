@@ -894,6 +894,35 @@ describe('pipeline mode (SDK-27)', () => {
             expect(only().commands).toContainEqual({ type: 'uploaded', id })
         })
 
+        test('a stream whose job is cancelled before its send is cancelled, never read', async () => {
+            fake.returnCredit = true
+            fake.window = 16
+            const ep = endpoint({ pipelineSockets: 1 })
+            await ep.connect()
+            // the first upload holds the socket's upload line, so the second waits for its send
+            const holding = await ep.process({ source: { stream: stalled('four'), mimeType: 'video/mp4' } })
+            await within(eventually(() => (only().media.get(sources(only())[0]?.['id'])?.get(null)?.length ?? 0) === 4))
+            let pulled = false
+            let cancelledWith: unknown = 'not cancelled'
+            const waiting = new ReadableStream<Uint8Array>({
+                pull() {
+                    pulled = true
+                },
+                cancel(reason) {
+                    cancelledWith = reason
+                },
+            }, { highWaterMark: 0 })
+            const second = await ep.process({ source: { stream: waiting, mimeType: 'video/mp4' } })
+            await within(eventually(() => sources(only()).length === 2))
+            second.cancel()
+            expect(await within(all(second))).toEqual([])
+            await within(eventually(() => cancelledWith !== 'not cancelled'))
+            expect(pulled).toBe(false)
+            holding.cancel()
+            await within(all(holding))
+            await within(ep.disconnect())
+        })
+
         test('a pipeline API that refuses the late uploaded fails neither a job nor the socket', async () => {
             fake.failUploadAfter = 4
             fake.dropEndedUploads = true
