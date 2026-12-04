@@ -277,7 +277,21 @@ export enum MotionModel {
     CONSTANT_ACCELERATION = 'constant_acceleration',
 }
 
+export enum Tracker {
+    DEEPSORT = 'deepsort',
+    BOTSORT = 'botsort',
+}
+
+/**
+ * Tracks the objects of the component it forwards from. `tracker` picks the
+ * worker's tracker. Each tracker takes only its own settings, plus the shared
+ * `reidModel`, `reidModelUuid`, `maxAgeSeconds` and `agnostic`; the worker
+ * refuses a Pop that sets the other tracker's. Unset, the tracker is the one
+ * whose own settings the component sets, and deepsort when it sets neither's.
+ * The botsort settings are at the end.
+ */
 export interface TrackingComponent extends BaseComponent {
+    tracker?: Tracker
     reidModelUuid?: string
     reidModel?: string
     maxAgeSeconds?: number
@@ -308,6 +322,19 @@ export interface TrackingComponent extends BaseComponent {
     classHysteresisLowThreshold?: number
     classHysteresisMinHoldFrames?: number
     classHysteresisAllowedClasses?: string[]
+    // botsort only: thresholds on a detection's confidence or on a matching cost
+    trackHighThreshold?: number
+    trackLowThreshold?: number
+    newTrackThreshold?: number
+    matchThreshold?: number
+    secondMatchThreshold?: number
+    unconfirmedMatchThreshold?: number
+    fuseFirstAssociate?: boolean
+    useEmbeddings?: boolean
+    proximityThreshold?: number
+    appearanceThreshold?: number
+    unconfirmedEmbeddingScale?: number
+    outputUnconfirmed?: boolean
 }
 
 export enum ContourType {
@@ -420,6 +447,11 @@ export function popSelects(pop: Pop | null | undefined): boolean {
 function validateForwards(components: PopComponent[] | undefined): void {
     for (const component of components ?? []) {
         if (component.type === PopComponentType.TRACKING) {
+            const tracker = (component as TrackingComponent).tracker
+            // the worker refuses an unknown tracker as an invalid Pop; it takes the name in any case
+            if (tracker !== undefined && !(Object.values(Tracker) as string[]).includes(String(tracker).toLowerCase())) {
+                throw new Error(`tracker must be one of ${Object.values(Tracker).join(', ')}`)
+            }
             const horizon = (component as TrackingComponent).predictionHorizonSeconds
             // the worker refuses a negative horizon as an invalid Pop
             if (horizon !== undefined && !(Number.isFinite(horizon) && horizon >= 0)) {
