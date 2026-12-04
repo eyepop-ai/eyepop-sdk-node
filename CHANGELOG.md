@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- `TrackingComponent.tracker` (`Tracker.DEEPSORT` or `Tracker.BOTSORT`) picks the worker's tracker, and the BoT-SORT tracker's settings: `trackHighThreshold`, `trackLowThreshold`, `newTrackThreshold`, `matchThreshold`, `secondMatchThreshold`, `unconfirmedMatchThreshold`, `fuseFirstAssociate`, `useEmbeddings`, `proximityThreshold`, `appearanceThreshold`, `unconfirmedEmbeddingScale` and `outputUnconfirmed` (eyepop-instance#833, eyepop-pipeline#424). `reidModel`, `reidModelUuid`, `maxAgeSeconds` and `agnostic` are shared. Unset, the tracker is the one whose own settings the component sets, and deepsort when it sets neither's; the worker refuses a Pop that sets the other tracker's settings. `validatePop` rejects an unknown tracker before anything is sent. Needs a worker with eyepop-instance#833 and eyepop-pipeline#424; an older worker refuses a Pop that sets any of these.
+
 ## [4.5.0] - 2026-12-02
 
 ### Added
