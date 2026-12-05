@@ -2,7 +2,7 @@ import { Endpoint } from '../endpoint'
 import { Session } from '../types'
 import { LocalAuth, resolveAuth } from '../options'
 import { WorkerOptions } from '../worker/worker_options'
-import { ComponentParams, FileSource, PathSource, Pop, ProcessParams, ProcessRequest, ResultStream, Source, StreamSource, WorkerSession, validatePop, validateTargetResolution } from '../worker/worker_types'
+import { ComponentParams, FileSource, MediaStreamSource, PathSource, Pop, ProcessParams, ProcessRequest, ResultStream, Source, StreamSource, UrlSource, WorkerSession, validatePop, validateTargetResolution } from '../worker/worker_types'
 import { validateSourceOutputs } from './outputs'
 import { RelayConfigurationError } from './relay'
 import { validateCamera } from '../camera'
@@ -142,7 +142,7 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
     public async process(param1: any, param2?: any): Promise<ResultStream> {
         if ((param1 as ProcessRequest).source !== undefined) {
             const request = param1 as ProcessRequest
-            this.validateProcessParams(request, isImageUpload(request.source))
+            this.validateProcessParams(request, { still: isImageUpload(request.source), video: isVideoSource(request.source) })
             return await this.submit({ kind: 'source', source: request.source, params: request })
         } else {
             return await this.submit({ kind: 'source', source: param1 as Source, params: { componentParams: param2 } })
@@ -151,15 +151,16 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
 
     /**
      * Reject a source's calibration, target resolution, outputs or events before any work is started for it.
-     * `still` is a source of still images, a group or an image upload.
+     * `still` is a source of still images, a group or an image upload; `video` a source known to be video or live;
+     * `group` a group of sources.
      *
      * Called by every entry point that takes ProcessParams, before the
      * concurrency limit is acquired, so a request that can never be sent
      * does not hold a slot.
      */
-    private validateProcessParams(params: ProcessParams, still: boolean): void {
+    private validateProcessParams(params: ProcessParams, source: { still: boolean; video?: boolean; group?: boolean }): void {
         // the cloud delivers the outputs of pipeline mode and of a relayed pipeline
-        validateSourceOutputs(params.outputs, params.events, { cloud: this.options().isPipelineMode === true || this.options().relay === true, still })
+        validateSourceOutputs(params.outputs, params.events, { cloud: this.options().isPipelineMode === true || this.options().relay === true, ...source })
         if (params.camera !== undefined) {
             validateCamera(params.camera)
         }
@@ -172,7 +173,7 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
         if (paths.length === 0) {
             throw new Error('upload group requires at least one path')
         }
-        this.validateProcessParams(params, true)
+        this.validateProcessParams(params, { still: true, group: true })
         return await this.submit({ kind: 'uploadGroup', paths, params })
     }
 
@@ -183,7 +184,7 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
         if (mimeTypes !== undefined && mimeTypes.length !== streams.length) {
             throw new Error('mimeTypes must have the same length as streams')
         }
-        this.validateProcessParams(params, true)
+        this.validateProcessParams(params, { still: true, group: true })
         return await this.submit({ kind: 'uploadStreamGroup', streams, mimeTypes, params })
     }
 
@@ -191,7 +192,7 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
         if (urls.length === 0) {
             throw new Error('load from group requires at least one url')
         }
-        this.validateProcessParams(params, true)
+        this.validateProcessParams(params, { still: true, group: true })
         return await this.submit({ kind: 'loadFromGroup', urls, params })
     }
 
@@ -241,4 +242,20 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
 function isImageUpload(source: Source): boolean {
     const type = (source as FileSource).file?.type ?? (source as StreamSource).mimeType ?? (source as PathSource).mimeType
     return typeof type === 'string' && type.startsWith('image/')
+}
+
+/**
+ * Whether a source is known to be video or live: an upload that names a video content type, a live upload, an
+ * `rtsp://` or `rtmp://` url, or a media stream. Other urls, assets and paths without a content type may be either.
+ */
+function isVideoSource(source: Source): boolean {
+    if ((source as MediaStreamSource).mediaStream !== undefined || (source as StreamSource).live === true) {
+        return true
+    }
+    const url = (source as UrlSource).url
+    if (typeof url === 'string' && /^(rtsp|rtmp):\/\//i.test(url)) {
+        return true
+    }
+    const type = (source as FileSource).file?.type ?? (source as StreamSource).mimeType ?? (source as PathSource).mimeType
+    return typeof type === 'string' && type.startsWith('video/')
 }

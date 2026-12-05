@@ -130,9 +130,39 @@ export interface DatasetAutoAnnotate {
     metrics?: Record<string, any>
 }
 
+/**
+ * Where an asset came from, as the Dataset API keeps it. A dataset output of a pipeline writes `origin`
+ * `pipeline`, the stream and source the frame came from, the frame's media time and wall-clock capture time in
+ * nanoseconds, the pop that annotated it and the output's tags.
+ */
+export interface AssetSourceMetadata {
+    origin: string
+    stream_id?: string | null
+    stream_name?: string | null
+    source_id?: string | null
+    media_id?: string | null
+    timestamp_ns?: number | null
+    captured_at_ns?: number | null
+    pop?: string | null
+    tags?: string[]
+}
+
 export interface AssetImport {
     url: string
     ground_truth?: Prediction
+    source_metadata?: AssetSourceMetadata | null
+}
+
+/**
+ * Filters of `listAssets` on where assets came from: an asset with any of `include_tags`, of a stream or source,
+ * captured from `captured_at_from_ns` (inclusive) to `captured_at_to_ns` (exclusive).
+ */
+export interface AssetSourceFilters {
+    include_tags?: string[]
+    stream_id?: string
+    source_id?: string
+    captured_at_from_ns?: number | bigint
+    captured_at_to_ns?: number | bigint
 }
 
 export enum AssetStatus {
@@ -267,6 +297,7 @@ export interface Asset {
     model_relevance?: number
     annotations: Annotation[]
     rois: Roi[]
+    source_metadata?: AssetSourceMetadata | null
 }
 
 export enum ModelType {

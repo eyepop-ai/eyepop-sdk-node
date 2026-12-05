@@ -356,6 +356,52 @@ describe('pipeline mode (SDK-27)', () => {
         expect(sources(only())).toEqual([])
     })
 
+    test('a dataset output goes on the setSource as it is (AIW-212)', async () => {
+        const outputs: SourceOutput[] = [
+            { name: 'ds', type: 'dataset', events: ['prediction.tracked'], dataset: { datasetUuid: 'the-dataset', partition: 'train', tags: ['site:berlin'], maxAssetsPerMinute: 2 } },
+        ]
+        const ep = endpoint()
+        await ep.connect()
+        await all(await ep.process({ source: { url: 'https://videos.example/a.mp4' }, outputs }))
+        await all(await ep.process({ source: { stream: new Uint8Array([1, 2, 3]), mimeType: 'image/jpeg' }, outputs: [{ name: 'ds', type: 'dataset', dataset: { datasetUuid: 'the-dataset' } }] }))
+        await ep.disconnect()
+        const [video, image] = sources(only()) as Record<string, any>[]
+        expect(video!['outputs']).toEqual(outputs)
+        // a still image writes one asset and needs no events
+        expect(image!['outputs']).toEqual([{ name: 'ds', type: 'dataset', dataset: { datasetUuid: 'the-dataset' } }])
+    })
+
+    test.each([
+        ['an rtsp url', { url: 'rtsp://camera/stream' }],
+        ['a video upload', { stream: new Uint8Array([1, 2, 3]), mimeType: 'video/mp4' }],
+        ['a live upload', { stream: new Uint8Array([1, 2, 3]), mimeType: 'application/octet-stream', live: true }],
+    ])('a dataset output on %s must name its events, and is refused before anything is sent (AIW-212)', async (_name, source) => {
+        const ep = endpoint()
+        await ep.connect()
+        const error = await ep.process({ source: source as any, outputs: [{ name: 'ds', type: 'dataset', dataset: { datasetUuid: 'the-dataset' } }] }).then(
+            () => null,
+            e => e,
+        )
+        await ep.disconnect()
+        expect(error).toBeInstanceOf(SourceOutputError)
+        expect((error as SourceOutputError).path).toBe('outputs[0].events')
+        expect(sources(only())).toEqual([])
+    })
+
+    test('a group takes no dataset output, and is refused before anything is sent (AIW-212)', async () => {
+        const ep = endpoint()
+        await ep.connect()
+        const error = await ep
+            .loadFromGroup(['https://images.example/a.jpg'], { outputs: [{ name: 'ds', type: 'dataset', events: ['prediction.tracked'], dataset: { datasetUuid: 'the-dataset' } }] })
+            .then(
+                () => null,
+                e => e,
+            )
+        await ep.disconnect()
+        expect((error as SourceOutputError).path).toBe('outputs[0].type')
+        expect(sources(only())).toEqual([])
+    })
+
     test('a group, or an image upload, must take prediction.made in its events (AIW-195)', async () => {
         const ep = endpoint()
         await ep.connect()
