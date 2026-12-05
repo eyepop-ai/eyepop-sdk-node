@@ -10,6 +10,7 @@ import {
     ArtifactType,
     Asset,
     AssetImport,
+    AssetSourceFilters,
     AssetInclusionMode,
     AssetUrlType,
     AutoAnnotate,
@@ -814,6 +815,7 @@ export class DataEndpoint extends Endpoint<DataEndpoint> {
         include_partitions?: string[],
         include_auto_annotates?: AutoAnnotate[],
         include_sources?: string[],
+        source_filters?: AssetSourceFilters,
     ): Promise<Asset[]> {
         const params = new URLSearchParams()
         params.set('dataset_uuid', dataset_uuid)
@@ -824,6 +826,11 @@ export class DataEndpoint extends Endpoint<DataEndpoint> {
         for (const p of include_partitions ?? []) params.append('include_partition', p)
         for (const a of include_auto_annotates ?? []) params.append('include_auto_annotate', a)
         for (const s of include_sources ?? []) params.append('include_source', s)
+        for (const t of source_filters?.include_tags ?? []) params.append('include_tag', t)
+        if (source_filters?.stream_id != null) params.set('stream_id', source_filters.stream_id)
+        if (source_filters?.source_id != null) params.set('source_id', source_filters.source_id)
+        if (source_filters?.captured_at_from_ns != null) params.set('captured_at_from_ns', String(source_filters.captured_at_from_ns))
+        if (source_filters?.captured_at_to_ns != null) params.set('captured_at_to_ns', String(source_filters.captured_at_to_ns))
         if (top_k != null) params.set('top_k', String(top_k))
         return this.request(`/assets?${params.toString()}`, {
             method: 'GET',

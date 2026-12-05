@@ -562,9 +562,9 @@ export interface ProcessParams {
      */
     mediaCacheReencode?: boolean | undefined
     /**
-     * Where the source's results go beside this stream, for as long as the source lives: webhooks in pipeline
-     * mode and on a relayed pipeline; webhooks, MQTT and NATS (stdout where the instance allows it) on a worker
-     * session. What an output queued is still delivered after the source ends. A worker session takes them on a
+     * Where the source's results go beside this stream, for as long as the source lives: webhooks and datasets in
+     * pipeline mode and on a relayed pipeline; webhooks, datasets, MQTT and NATS (stdout where the instance allows it)
+     * on a worker session. A dataset output needs a server with AWSU-316 and a Dataset API with MTC-303. What an output queued is still delivered after the source ends. A worker session takes them on a
      * url, asset, media stream or `loadFromGroup` source, not on an upload; pipeline mode on every source.
      * Checked before anything is sent with `validateSourceOutputs`. Needs eyepop-worker v4.26.2 or later.
      */

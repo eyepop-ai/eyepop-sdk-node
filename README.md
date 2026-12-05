@@ -192,7 +192,7 @@ Each socket runs its own pipeline, which plays its sources one after another. Wh
 | `mediaStream` source | A WHIP ingress, signalled on the socket; the media goes over WebRTC. |
 | `componentParams`, `roi`, `camera`, `fps` | Supported. |
 | `targetResolution` | Sent with `setSource`. Needs a worker with eyepop-pipeline target resolution (AIW-190); an older one ignores it. |
-| `outputs`, `events` | Sent with `setSource` for every kind of source, uploads included. Webhooks only, taking `prediction.made`, `prediction.tracked`, `prediction.selected` and `stream.status_changed`; see [Source outputs](#source-outputs). Needs eyepop-worker v4.26.2 or later. |
+| `outputs`, `events` | Sent with `setSource` for every kind of source, uploads included. Webhooks and datasets only, taking `prediction.made`, `prediction.tracked`, `prediction.selected` and `stream.status_changed`; see [Source outputs](#source-outputs). Needs eyepop-worker v4.26.2 or later. |
 | `relay` | Throws `RelayConfigurationError` (`pipeline_mode`) at construction: pipeline mode already runs in the cloud. |
 | `motionDetect` | Its members (`motionDetect`, `motionSensitivity`, `motionThreshold`, `motionGap`, `motionGridX`, `motionGridY`) go on the source; a member left unset takes the pop's `defaults`. A group takes no motion detection: `uploadGroup`, `uploadStreamGroup` and `loadFromGroup` with `motionDetect` reject with `PipelineCommandError` `invalid_request` before anything is sent. Needs a pipeline API of eyepop-worker v4.15.0 or later; an older one refuses the source `invalid_request`. |
 | `videoMode` | Goes on an upload's source: `buffer` reads the whole upload before it plays, so an MP4 with its `moov` atom at the end plays; `stream` plays it as it arrives. Unset, the pipeline API buffers a video upload. Needs eyepop-worker v4.15.0 or later. |
@@ -227,17 +227,54 @@ const job = await endpoint.process({
 })
 ```
 
-An output (`SourceOutput`) has a unique `name`, a `type` with its own member (`webhook: {url, timeout, headers}`, `mqtt: {brokerUrl, ...}`, `nats: {url, subjectPrefix, connectTimeout}`, or none for `stdout`), and optionally `events`, `format` (`full`, `envelopeOnly`, `contentOnly`), `queue`, `batch: {maxEvents, maxDelay}` and `retry: {initialBackoff, maxBackoff, giveUpAfter}`; durations are Go durations such as `500ms` or `10m`. Its events are `prediction.made` (every live prediction), `prediction.tracked` (a prediction that starts or ends a track, sent whole), `prediction.selected` (a selected prediction) and `stream.status_changed` (the source's start and end); without `events` it gets `prediction.made` and `stream.status_changed`. The server delivers at least once, in order per output, retries for up to 10 minutes by default and still delivers what an output queued after the source ends. Each event carries an `event_id` (also the webhook's `X-EyePop-Event-ID`) to de-duplicate by.
+An output (`SourceOutput`) has a unique `name`, a `type` with its own member (`webhook: {url, timeout, headers}`, `dataset: {datasetUuid, ...}` (see [Dataset outputs](#dataset-outputs)), `mqtt: {brokerUrl, ...}`, `nats: {url, subjectPrefix, connectTimeout}`, or none for `stdout`), and optionally `events`, `format` (`full`, `envelopeOnly`, `contentOnly`), `queue`, `batch: {maxEvents, maxDelay}` and `retry: {initialBackoff, maxBackoff, giveUpAfter}`; durations are Go durations such as `500ms` or `10m`. Its events are `prediction.made` (every live prediction), `prediction.tracked` (a prediction that starts or ends a track, sent whole), `prediction.selected` (a selected prediction) and `stream.status_changed` (the source's start and end); without `events` it gets `prediction.made` and `stream.status_changed`. The server delivers at least once, in order per output, retries for up to 10 minutes by default and still delivers what an output queued after the source ends. Each event carries an `event_id` (also the webhook's `X-EyePop-Event-ID`) to de-duplicate by.
 
 `events` beside `outputs` takes the three prediction events; without it every prediction comes back. A group or an image upload never starts a track, so its `events` must take `prediction.made`. `prediction.made` already holds every tracked prediction, so naming it with `prediction.tracked`, in an output's `events` or the stream's, is refused.
 
 | | Outputs | Sources that take them |
 |---|---|---|
-| Pipeline mode | `webhook` only, the four events above | Every source, uploads and groups included. |
-| Worker session (an instance's session routes) | `webhook`, `mqtt`, `nats`; `stdout` where the instance runs with `outputs-allow-stdout` | `url`, `assetUuid` and `mediaStream` sources and `loadFromGroup`. An upload (`path`, `file`, `stream`, `uploadGroup`, `uploadStreamGroup`) takes none and rejects with `SourceOutputError` before it is sent. |
+| Pipeline mode | `webhook` and `dataset` only, the four events above | Every source, uploads and groups included (a dataset output not on a group). |
+| Worker session (an instance's session routes) | `webhook`, `dataset`, `mqtt`, `nats`; `stdout` where the instance runs with `outputs-allow-stdout` | `url`, `assetUuid` and `mediaStream` sources and `loadFromGroup`. An upload (`path`, `file`, `stream`, `uploadGroup`, `uploadStreamGroup`) takes none and rejects with `SourceOutputError` before it is sent. |
 | Relayed pipeline (`relay`) | As pipeline mode: the cloud delivers them | As a worker session. |
 
 What the server would refuse as written rejects with `SourceOutputError` before anything is sent; its `path` names the member as the server does, for example `outputs[0].webhook.url`. `validateSourceOutputs(outputs, events, { cloud, still })` runs the same check. A webhook to a private address is refused by the server unless it runs with `outputs-allow-private-targets`, as an on-premise host whose receivers sit behind its firewall does.
+
+### Dataset outputs
+
+A `dataset` output writes the source's results to a dataset of the Dataset API: one asset per event, annotated with the event's prediction under `pop:<annotationSource>` (`pop:inline` when the output sets none). For a video or live source the asset is the event's frame, read from the source's recording, which the output turns on; a still image is written once, as itself. Needs a pipeline API or instance with AWSU-316 and a Dataset API with MTC-303. [`examples/node/video_to_dataset.ts`](examples/node/video_to_dataset.ts) writes the tracked frames of a video in pipeline mode.
+
+```typescript
+const job = await endpoint.process({
+    source: { path: 'video.mp4', mimeType: 'video/mp4' },
+    outputs: [
+        {
+            name: 'frames',
+            type: 'dataset',
+            events: ['prediction.tracked'],
+            dataset: { datasetUuid: '...', partition: 'train', tags: ['site:berlin'], maxAssetsPerMinute: 6, annotationSource: 'people-counter' },
+        },
+    ],
+})
+```
+
+- `dataset.datasetUuid` is required. The source's caller must be allowed to write to the dataset: the server checks that when the source is set and refuses it otherwise.
+- `dataset.mode` is `image`, the default. `video` is refused: not supported yet.
+- `events` takes `prediction.tracked` and `prediction.selected` (`stream.status_changed` is taken and ignored). `prediction.made` is refused. A video or live source must name at least one of the two prediction events (`stream.status_changed` alone is refused as no `events` is); a still image needs none.
+- `dataset.maxAssetsPerMinute` is 1 to 6, 6 by default. An event over it is skipped, not retried, and counted as `output_throttled`.
+- `dataset.partition` names the partition the assets go in. `dataset.tags`, at most 32 non-empty tags of up to 128 bytes each, are kept in each asset's `source_metadata`.
+- `dataset.annotationSource` names the auto-annotator group the output's annotations land in: their source is `pop:<annotationSource>`, `pop:inline` without it. It is non-empty, at most 128 characters (`MAX_ANNOTATION_SOURCE_LENGTH`), with no `/` and no control character. A pop carries no name.
+- It takes no `batch`, and a group (`uploadGroup`, `uploadStreamGroup`, `loadFromGroup`) takes no dataset output yet.
+
+The SDK refuses these with `SourceOutputError` before anything is sent. It knows a source is video or live when it is an `rtsp://` or `rtmp://` url, a live upload, a media stream, or an upload whose content type is `video/...`; for other sources the server checks `events`.
+
+Each asset carries `source_metadata` (`AssetSourceMetadata`): `origin` `pipeline`, `stream_id`, `stream_name`, `source_id`, `media_id`, `timestamp_ns` (the frame's media time), `captured_at_ns` and `tags`. `listAssets` filters on it with its last argument, `{include_tags, stream_id, source_id, captured_at_from_ns, captured_at_to_ns}` (`captured_at_to_ns` exclusive):
+
+```typescript
+const assets = await dataEndpoint.listAssets(datasetUuid, undefined, true, undefined, undefined, undefined, undefined, undefined, undefined, {
+    include_tags: ['site:berlin'],
+    captured_at_from_ns: 1_700_000_000_000_000_000n,
+})
+```
 
 ## Relayed pipelines
 
@@ -251,7 +288,7 @@ const endpoint = await EyePop.workerEndpoint({ isLocalMode: true, relay: true, p
 - It needs an instance without a fixed pop. An instance set up with a boot pipeline (`eyepop instance init` with a pop) refuses a relayed pipeline, as does one without a compute-API login or `pipeline-api-url`; `connect()` then rejects with `RelayRefusedError`, which carries the instance's `status` and `serverMessage`.
 - Predictions are prediction version 4 (`PredictionVersion.V4`, with `milli_compute_units`); the endpoint asks for it on every source.
 - `changePop` stops the relayed pipeline and starts another with the new pop. `disconnect()` stops it.
-- A relayed source's `outputs` are checked with the cloud's rules, webhooks only, and the cloud delivers them. The instance refuses `mediaCacheSeconds` on a relayed pipeline: it records nothing to the media cache.
+- A relayed source's `outputs` are checked with the cloud's rules, webhooks and datasets only, and the cloud delivers them. The instance refuses `mediaCacheSeconds` on a relayed pipeline: it records nothing to the media cache.
 
 ## Accounts
 

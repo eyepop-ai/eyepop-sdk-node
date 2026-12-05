@@ -1,4 +1,4 @@
-import { CLOUD_OUTPUT_EVENTS, PREDICTION_EVENTS, SourceOutput, SourceOutputError, validateSourceOutputs } from '../../../src/eyepop'
+import { CLOUD_OUTPUT_EVENTS, CLOUD_OUTPUT_TYPES, DATASET_OUTPUT_EVENTS, PREDICTION_EVENTS, SourceOutput, SourceOutputError, validateSourceOutputs } from '../../../src/eyepop'
 import { describe, expect, test } from '@jest/globals'
 
 const hook = (extra: Record<string, unknown> = {}): SourceOutput => ({ name: 'hook', type: 'webhook', webhook: { url: 'https://hooks.example.com/eyepop' }, ...extra }) as SourceOutput
@@ -76,5 +76,75 @@ describe('validateSourceOutputs (AIW-195)', () => {
         ['a batch too large', [hook({ batch: { maxEvents: 1001 } })], undefined, instance, 'outputs[0].batch.maxEvents'],
     ])('refuses %s', (_name, outputs, events, rules, path) => {
         expect(refusedAt(() => validateSourceOutputs(outputs as any, events as any, rules))).toBe(path)
+    })
+})
+
+const dataset = (extra: Record<string, unknown> = {}, members: Record<string, unknown> = {}): SourceOutput =>
+    ({ name: 'ds', type: 'dataset', dataset: { datasetUuid: 'the-dataset', ...members }, ...extra }) as SourceOutput
+const video = { cloud: true, still: false, video: true }
+
+describe('dataset outputs (AIW-212)', () => {
+    test('the cloud delivers webhooks and datasets, and the lists cannot be changed', () => {
+        expect(CLOUD_OUTPUT_TYPES).toEqual(['webhook', 'dataset'])
+        expect(DATASET_OUTPUT_EVENTS).toEqual(['prediction.tracked', 'prediction.selected', 'stream.status_changed'])
+        expect(Object.isFrozen(CLOUD_OUTPUT_TYPES)).toBe(true)
+        expect(Object.isFrozen(DATASET_OUTPUT_EVENTS)).toBe(true)
+    })
+
+    test('accepts what the server takes', () => {
+        validateSourceOutputs(
+            [
+                dataset(
+                    { events: ['prediction.tracked'], queue: 1000, retry: { giveUpAfter: '10m' } },
+                    { mode: 'image', partition: 'train', tags: ['site:berlin', 'x'.repeat(128)], maxAssetsPerMinute: 6, annotationSource: 'x'.repeat(128) },
+                ),
+            ],
+            undefined,
+            video,
+        )
+        validateSourceOutputs([dataset({ events: ['prediction.selected', 'stream.status_changed'] }, { maxAssetsPerMinute: 1, tags: Array(32).fill('t') })], undefined, video)
+        // a still image writes one asset and needs no events; so does a source the caller cannot tell
+        validateSourceOutputs([dataset()], undefined, { cloud: true, still: true })
+        validateSourceOutputs([dataset()], undefined, cloud)
+        validateSourceOutputs([dataset({ events: ['prediction.tracked'] }), hook()], undefined, instance)
+        // counted in code points, as the server counts characters
+        validateSourceOutputs([dataset({}, { annotationSource: '\u{1F600}'.repeat(128) })], undefined, cloud)
+    })
+
+    test.each([
+        ['no dataset member', [{ name: 'ds', type: 'dataset' }], cloud, 'outputs[0].dataset'],
+        ['no dataset uuid', [dataset({}, { datasetUuid: ' ' })], cloud, 'outputs[0].dataset.datasetUuid'],
+        ['video mode', [dataset({ events: ['prediction.tracked'] }, { mode: 'video' })], video, 'outputs[0].dataset.mode'],
+        ['an unknown mode', [dataset({}, { mode: 'clip' })], cloud, 'outputs[0].dataset.mode'],
+        ['a partition that is not a string', [dataset({}, { partition: 1 })], cloud, 'outputs[0].dataset.partition'],
+        ['too many tags', [dataset({}, { tags: Array(33).fill('t') })], cloud, 'outputs[0].dataset.tags'],
+        ['an empty tag', [dataset({}, { tags: ['a', ' '] })], cloud, 'outputs[0].dataset.tags[1]'],
+        ['a tag over 128 bytes', [dataset({}, { tags: ['\u00e9'.repeat(65)] })], cloud, 'outputs[0].dataset.tags[0]'],
+        ['no assets per minute', [dataset({}, { maxAssetsPerMinute: 0 })], cloud, 'outputs[0].dataset.maxAssetsPerMinute'],
+        ['more than 6 assets per minute', [dataset({}, { maxAssetsPerMinute: 7 })], cloud, 'outputs[0].dataset.maxAssetsPerMinute'],
+        ['a fractional rate', [dataset({}, { maxAssetsPerMinute: 2.5 })], cloud, 'outputs[0].dataset.maxAssetsPerMinute'],
+        ['prediction.made in image mode', [dataset({ events: ['prediction.tracked', 'prediction.made'] })], video, 'outputs[0].events[1]'],
+        ['prediction.made on an instance', [dataset({ events: ['prediction.made'] })], instance, 'outputs[0].events[0]'],
+        ['an instance-only event', [dataset({ events: ['track.started'] })], instance, 'outputs[0].events[0]'],
+        ['a video source without events', [dataset()], video, 'outputs[0].events'],
+        ['a video source whose events hold only stream.status_changed', [dataset({ events: ['stream.status_changed'] })], video, 'outputs[0].events'],
+        ['a live source without events on an instance', [dataset()], { cloud: false, still: false, video: true }, 'outputs[0].events'],
+        ['a group', [dataset({ events: ['prediction.tracked'] })], { cloud: true, still: true, group: true }, 'outputs[0].type'],
+        ['a batch', [dataset({ events: ['prediction.tracked'], batch: { maxEvents: 2 } })], video, 'outputs[0].batch'],
+        ['an empty annotation source', [dataset({}, { annotationSource: '' })], cloud, 'outputs[0].dataset.annotationSource'],
+        ['an annotation source that is not a string', [dataset({}, { annotationSource: 1 })], cloud, 'outputs[0].dataset.annotationSource'],
+        ['an annotation source over 128 characters', [dataset({}, { annotationSource: 'x'.repeat(129) })], cloud, 'outputs[0].dataset.annotationSource'],
+        ['an annotation source with a slash', [dataset({}, { annotationSource: 'people/counter' })], cloud, 'outputs[0].dataset.annotationSource'],
+        ['an annotation source with a newline', [dataset({}, { annotationSource: 'people\ncounter' })], cloud, 'outputs[0].dataset.annotationSource'],
+        ['an annotation source with DEL', [dataset({}, { annotationSource: 'people\u007fcounter' })], cloud, 'outputs[0].dataset.annotationSource'],
+    ])('refuses %s', (_name, outputs, rules, path) => {
+        expect(refusedAt(() => validateSourceOutputs(outputs as any, undefined, rules))).toBe(path)
+    })
+
+    test("names the server's messages", () => {
+        expect(() => validateSourceOutputs([dataset({}, { mode: 'video' })], undefined, cloud)).toThrow("a dataset output's video mode is not supported yet")
+        expect(() => validateSourceOutputs([dataset({ events: ['prediction.made'] })], undefined, cloud)).toThrow(
+            'not supported: a dataset output in image mode takes prediction.tracked or prediction.selected',
+        )
     })
 })
