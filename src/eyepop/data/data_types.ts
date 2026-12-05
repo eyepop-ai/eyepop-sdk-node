@@ -133,7 +133,8 @@ export interface DatasetAutoAnnotate {
 /**
  * Where an asset came from, as the Dataset API keeps it. A dataset output of a pipeline writes `origin`
  * `pipeline`, the stream and source the frame came from, the frame's media time and wall-clock capture time in
- * nanoseconds, and the output's tags. The annotation's `source` (`pop:<annotationSource>`) names the output that wrote it.
+ * nanoseconds, and the output's tags. The annotation's `source` names the auto-annotator group it lands in:
+ * `pop:<annotationSource>`, a label several outputs may share, or `pop:inline` when the output sets none.
  */
 export interface AssetSourceMetadata {
     origin: string
