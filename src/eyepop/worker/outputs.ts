@@ -109,7 +109,7 @@ export const MAX_DATASET_ASSETS_PER_MINUTE = 6
 /**
  * A dataset of the Dataset API, which gets one asset per event, annotated with the event's prediction (eyepop-instance
  * ADR-0037, a dataset is a source output). For a video or live source the asset is the event's frame, read from the
- * source's recording, which the output turns on; such a source must name the output's `events`. A still image is
+ * source's recording, which the output turns on; such a source must name a prediction event in the output's `events`. A still image is
  * written once, as itself. In image mode the output takes `prediction.tracked` and `prediction.selected` (and ignores
  * `stream.status_changed`); `prediction.made` is refused. Not on a group, and takes no `batch`. The source's caller
  * must be allowed to write to the dataset; the server checks that when the source is set.
@@ -149,7 +149,7 @@ export interface SourceOutputRules {
     cloud: boolean
     /** Still images, a group or an image upload: their predictions never start a track, so the caller's `events` must take `prediction.made`. */
     still: boolean
-    /** A video or live source, as far as the caller knows: its dataset outputs must name their `events`. */
+    /** A video or live source, as far as the caller knows: its dataset outputs must name a prediction event in their `events`. */
     video?: boolean | undefined
     /** A group of sources, which takes no dataset output yet. */
     group?: boolean | undefined
@@ -238,7 +238,7 @@ function checkDatasetOutput(output: DatasetOutput, at: string, rules: SourceOutp
     if (rules.group === true) {
         throw new SourceOutputError(`${at}.type`, 'a dataset output on a group is not supported yet')
     }
-    if (rules.video === true && events.length === 0) {
+    if (rules.video === true && !events.some(event => (PREDICTION_EVENTS as readonly string[]).includes(event.trim()))) {
         throw new SourceOutputError(`${at}.events`, "are required for a video or live source's dataset output: name prediction.tracked or prediction.selected")
     }
 }
@@ -251,7 +251,8 @@ function checkDatasetOutput(output: DatasetOutput, at: string, rules: SourceOutp
  * name, a known type and format, the members its type needs and limits on `queue` and `batch`; under the cloud's
  * rules an output is a webhook or a dataset and takes the four cloud events only. A dataset output names a dataset,
  * runs in image mode, takes `prediction.tracked` and `prediction.selected` (never `prediction.made`), at most 6
- * assets per minute and no `batch`, is not on a group, and on a source known to be video or live names its `events`. What depends on the server's settings (a
+ * assets per minute and no `batch`, is not on a group, and on a source known to be video or live names a prediction
+ * event in its `events`. What depends on the server's settings (a
  * webhook to a private address, a stdout output) and durations are left to the server.
  */
 export function validateSourceOutputs(outputs: readonly SourceOutput[] | undefined, events: readonly string[] | undefined, rules: SourceOutputRules): void {

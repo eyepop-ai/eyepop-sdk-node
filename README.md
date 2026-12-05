@@ -259,7 +259,7 @@ const job = await endpoint.process({
 
 - `dataset.datasetUuid` is required. The source's caller must be allowed to write to the dataset: the server checks that when the source is set and refuses it otherwise.
 - `dataset.mode` is `image`, the default. `video` is refused: not supported yet.
-- `events` takes `prediction.tracked` and `prediction.selected` (`stream.status_changed` is taken and ignored). `prediction.made` is refused. A video or live source must name them; a still image needs none.
+- `events` takes `prediction.tracked` and `prediction.selected` (`stream.status_changed` is taken and ignored). `prediction.made` is refused. A video or live source must name at least one of the two prediction events (`stream.status_changed` alone is refused as no `events` is); a still image needs none.
 - `dataset.maxAssetsPerMinute` is 1 to 6, 6 by default. An event over it is skipped, not retried, and counted as `output_throttled`.
 - `dataset.partition` names the partition the assets go in. `dataset.tags`, at most 32 non-empty tags of up to 128 bytes each, are kept in each asset's `source_metadata`.
 - It takes no `batch`, and a group (`uploadGroup`, `uploadStreamGroup`, `loadFromGroup`) takes no dataset output yet.

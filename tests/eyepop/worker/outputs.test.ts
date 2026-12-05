@@ -125,6 +125,7 @@ describe('dataset outputs (AIW-212)', () => {
         ['prediction.made on an instance', [dataset({ events: ['prediction.made'] })], instance, 'outputs[0].events[0]'],
         ['an instance-only event', [dataset({ events: ['track.started'] })], instance, 'outputs[0].events[0]'],
         ['a video source without events', [dataset()], video, 'outputs[0].events'],
+        ['a video source whose events hold only stream.status_changed', [dataset({ events: ['stream.status_changed'] })], video, 'outputs[0].events'],
         ['a live source without events on an instance', [dataset()], { cloud: false, still: false, video: true }, 'outputs[0].events'],
         ['a group', [dataset({ events: ['prediction.tracked'] })], { cloud: true, still: true, group: true }, 'outputs[0].type'],
         ['a batch', [dataset({ events: ['prediction.tracked'], batch: { maxEvents: 2 } })], video, 'outputs[0].batch'],
