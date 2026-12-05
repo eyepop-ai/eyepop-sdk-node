@@ -137,7 +137,6 @@ export {
     PopDepthMap,
     SourceDefaults,
     validatePop,
-    MAX_POP_NAME_LENGTH,
 } from './worker/worker_types'
 
 export {
@@ -160,6 +159,7 @@ export {
     CLOUD_OUTPUT_TYPES,
     DATASET_OUTPUT_EVENTS,
     MAX_DATASET_ASSETS_PER_MINUTE,
+    MAX_ANNOTATION_SOURCE_LENGTH,
     validateSourceOutputs,
 } from './worker/outputs'
 

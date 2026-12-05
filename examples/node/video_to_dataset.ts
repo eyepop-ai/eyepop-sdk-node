@@ -1,6 +1,6 @@
 /**
  * Writes frames of a video to a dataset in pipeline mode: a dataset output on the source gets one asset per
- * `prediction.tracked` event (a prediction that starts or ends a track), the frame annotated with its prediction.
+ * `prediction.tracked` event (a prediction that starts or ends a track), the frame annotated with its prediction under `pop:people`.
  *
  * Needs a pipeline API with AWSU-316 and a Dataset API with MTC-303, and a dataset the key may write to.
  * Run it with EYEPOP_API_KEY set, and EYEPOP_ENV=staging|production to pick the pipeline API:
@@ -31,7 +31,7 @@ const logger = pino({ level: 'info', name: 'eyepop-example' })
                     type: 'dataset',
                     // a video or live source must name the events a dataset output writes
                     events: ['prediction.tracked'],
-                    dataset: { datasetUuid, partition: 'train', tags: ['example:video_to_dataset'], maxAssetsPerMinute: 6 },
+                    dataset: { datasetUuid, partition: 'train', tags: ['example:video_to_dataset'], maxAssetsPerMinute: 6, annotationSource: 'people' },
                 },
             ],
         })

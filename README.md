@@ -241,7 +241,7 @@ What the server would refuse as written rejects with `SourceOutputError` before 
 
 ### Dataset outputs
 
-A `dataset` output writes the source's results to a dataset of the Dataset API: one asset per event, annotated with the event's prediction under `pop:<pop name>`. For a video or live source the asset is the event's frame, read from the source's recording, which the output turns on; a still image is written once, as itself. Needs a pipeline API or instance with AWSU-316 and a Dataset API with MTC-303. [`examples/node/video_to_dataset.ts`](examples/node/video_to_dataset.ts) writes the tracked frames of a video in pipeline mode.
+A `dataset` output writes the source's results to a dataset of the Dataset API: one asset per event, annotated with the event's prediction under `pop:<annotationSource>` (`pop:inline` when the output sets none). For a video or live source the asset is the event's frame, read from the source's recording, which the output turns on; a still image is written once, as itself. Needs a pipeline API or instance with AWSU-316 and a Dataset API with MTC-303. [`examples/node/video_to_dataset.ts`](examples/node/video_to_dataset.ts) writes the tracked frames of a video in pipeline mode.
 
 ```typescript
 const job = await endpoint.process({
@@ -251,7 +251,7 @@ const job = await endpoint.process({
             name: 'frames',
             type: 'dataset',
             events: ['prediction.tracked'],
-            dataset: { datasetUuid: '...', partition: 'train', tags: ['site:berlin'], maxAssetsPerMinute: 6 },
+            dataset: { datasetUuid: '...', partition: 'train', tags: ['site:berlin'], maxAssetsPerMinute: 6, annotationSource: 'people-counter' },
         },
     ],
 })
@@ -262,12 +262,12 @@ const job = await endpoint.process({
 - `events` takes `prediction.tracked` and `prediction.selected` (`stream.status_changed` is taken and ignored). `prediction.made` is refused. A video or live source must name at least one of the two prediction events (`stream.status_changed` alone is refused as no `events` is); a still image needs none.
 - `dataset.maxAssetsPerMinute` is 1 to 6, 6 by default. An event over it is skipped, not retried, and counted as `output_throttled`.
 - `dataset.partition` names the partition the assets go in. `dataset.tags`, at most 32 non-empty tags of up to 128 bytes each, are kept in each asset's `source_metadata`.
+- `dataset.annotationSource` names the auto-annotator group the output's annotations land in: their source is `pop:<annotationSource>`, `pop:inline` without it. It is non-empty, at most 128 characters (`MAX_ANNOTATION_SOURCE_LENGTH`), with no `/` and no control character. A pop carries no name.
 - It takes no `batch`, and a group (`uploadGroup`, `uploadStreamGroup`, `loadFromGroup`) takes no dataset output yet.
-- The annotations' source is `pop:<name>`, from the pop's optional `name` (`Pop.name`: its name, or the alias you know it by), and `pop:inline` for a pop without one. `validatePop`, `EyePop.workerEndpoint()` and `changePop` refuse a `name` longer than 128 characters or with a `/` or a control character before it is sent, as the server does; an older server ignores `name`. Needs eyepop-instance#845.
 
 The SDK refuses these with `SourceOutputError` before anything is sent. It knows a source is video or live when it is an `rtsp://` or `rtmp://` url, a live upload, a media stream, or an upload whose content type is `video/...`; for other sources the server checks `events`.
 
-Each asset carries `source_metadata` (`AssetSourceMetadata`): `origin` `pipeline`, `stream_id`, `stream_name`, `source_id`, `media_id`, `timestamp_ns` (the frame's media time), `captured_at_ns`, `pop` and `tags`. `listAssets` filters on it with its last argument, `{include_tags, stream_id, source_id, captured_at_from_ns, captured_at_to_ns}` (`captured_at_to_ns` exclusive):
+Each asset carries `source_metadata` (`AssetSourceMetadata`): `origin` `pipeline`, `stream_id`, `stream_name`, `source_id`, `media_id`, `timestamp_ns` (the frame's media time), `captured_at_ns` and `tags`. `listAssets` filters on it with its last argument, `{include_tags, stream_id, source_id, captured_at_from_ns, captured_at_to_ns}` (`captured_at_to_ns` exclusive):
 
 ```typescript
 const assets = await dataEndpoint.listAssets(datasetUuid, undefined, true, undefined, undefined, undefined, undefined, undefined, undefined, {

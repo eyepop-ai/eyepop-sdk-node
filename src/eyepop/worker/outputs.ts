@@ -126,6 +126,11 @@ export interface DatasetOutput extends SourceOutputCommon {
         tags?: string[] | undefined
         /** At most this many assets per minute, 1 to 6 (default 6); an event over it is skipped, not retried. */
         maxAssetsPerMinute?: number | undefined
+        /**
+         * The auto-annotator group the output's annotations land in: their source is `pop:<annotationSource>`, and
+         * `pop:inline` without it. Non-empty, at most 128 characters, without a slash or a control character.
+         */
+        annotationSource?: string | undefined
     }
 }
 
@@ -157,6 +162,9 @@ export interface SourceOutputRules {
 
 /** The output types the cloud (the pipeline API, and a relayed pipeline) delivers. */
 export const CLOUD_OUTPUT_TYPES: readonly SourceOutput['type'][] = Object.freeze(['webhook', 'dataset'] as const)
+
+/** The longest `annotationSource` a dataset output takes, in characters (code points). */
+export const MAX_ANNOTATION_SOURCE_LENGTH = 128
 
 /** The events a dataset output in image mode takes. */
 export const DATASET_OUTPUT_EVENTS: readonly SourceOutputEventName[] = Object.freeze(['prediction.tracked', 'prediction.selected', 'stream.status_changed'] as const)
@@ -191,6 +199,20 @@ function checkWebhookUrl(raw: string): string | null {
         return 'has no host'
     }
     return null
+}
+
+// As the server refuses it: an annotation's source cannot carry a label too long, a slash (which separates its
+// /selected) or a control character (Unicode Cc).
+function checkAnnotationSource(label: unknown, at: string): void {
+    if (typeof label !== 'string' || label === '') {
+        throw new SourceOutputError(at, 'must be a non-empty string')
+    }
+    if ([...label].length > MAX_ANNOTATION_SOURCE_LENGTH) {
+        throw new SourceOutputError(at, `is longer than ${MAX_ANNOTATION_SOURCE_LENGTH} characters`)
+    }
+    if (/[/\u0000-\u001f\u007f-\u009f]/.test(label)) {
+        throw new SourceOutputError(at, 'has a slash or a control character')
+    }
 }
 
 function checkDatasetOutput(output: DatasetOutput, at: string, rules: SourceOutputRules): void {
@@ -228,6 +250,9 @@ function checkDatasetOutput(output: DatasetOutput, at: string, rules: SourceOutp
     const perMinute = dataset.maxAssetsPerMinute
     if (perMinute !== undefined && (!Number.isInteger(perMinute) || perMinute < 1 || perMinute > MAX_DATASET_ASSETS_PER_MINUTE)) {
         throw new SourceOutputError(`${at}.dataset.maxAssetsPerMinute`, `must be between 1 and ${MAX_DATASET_ASSETS_PER_MINUTE}`)
+    }
+    if (dataset.annotationSource !== undefined) {
+        checkAnnotationSource(dataset.annotationSource, `${at}.dataset.annotationSource`)
     }
     const events = output.events ?? []
     events.forEach((event, j) => {

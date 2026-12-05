@@ -96,7 +96,7 @@ describe('dataset outputs (AIW-212)', () => {
             [
                 dataset(
                     { events: ['prediction.tracked'], queue: 1000, retry: { giveUpAfter: '10m' } },
-                    { mode: 'image', partition: 'train', tags: ['site:berlin', 'x'.repeat(128)], maxAssetsPerMinute: 6 },
+                    { mode: 'image', partition: 'train', tags: ['site:berlin', 'x'.repeat(128)], maxAssetsPerMinute: 6, annotationSource: 'x'.repeat(128) },
                 ),
             ],
             undefined,
@@ -107,6 +107,8 @@ describe('dataset outputs (AIW-212)', () => {
         validateSourceOutputs([dataset()], undefined, { cloud: true, still: true })
         validateSourceOutputs([dataset()], undefined, cloud)
         validateSourceOutputs([dataset({ events: ['prediction.tracked'] }), hook()], undefined, instance)
+        // counted in code points, as the server counts characters
+        validateSourceOutputs([dataset({}, { annotationSource: '\u{1F600}'.repeat(128) })], undefined, cloud)
     })
 
     test.each([
@@ -129,6 +131,12 @@ describe('dataset outputs (AIW-212)', () => {
         ['a live source without events on an instance', [dataset()], { cloud: false, still: false, video: true }, 'outputs[0].events'],
         ['a group', [dataset({ events: ['prediction.tracked'] })], { cloud: true, still: true, group: true }, 'outputs[0].type'],
         ['a batch', [dataset({ events: ['prediction.tracked'], batch: { maxEvents: 2 } })], video, 'outputs[0].batch'],
+        ['an empty annotation source', [dataset({}, { annotationSource: '' })], cloud, 'outputs[0].dataset.annotationSource'],
+        ['an annotation source that is not a string', [dataset({}, { annotationSource: 1 })], cloud, 'outputs[0].dataset.annotationSource'],
+        ['an annotation source over 128 characters', [dataset({}, { annotationSource: 'x'.repeat(129) })], cloud, 'outputs[0].dataset.annotationSource'],
+        ['an annotation source with a slash', [dataset({}, { annotationSource: 'people/counter' })], cloud, 'outputs[0].dataset.annotationSource'],
+        ['an annotation source with a newline', [dataset({}, { annotationSource: 'people\ncounter' })], cloud, 'outputs[0].dataset.annotationSource'],
+        ['an annotation source with DEL', [dataset({}, { annotationSource: 'people\u007fcounter' })], cloud, 'outputs[0].dataset.annotationSource'],
     ])('refuses %s', (_name, outputs, rules, path) => {
         expect(refusedAt(() => validateSourceOutputs(outputs as any, undefined, rules))).toBe(path)
     })

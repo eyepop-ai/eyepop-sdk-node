@@ -133,7 +133,7 @@ export interface DatasetAutoAnnotate {
 /**
  * Where an asset came from, as the Dataset API keeps it. A dataset output of a pipeline writes `origin`
  * `pipeline`, the stream and source the frame came from, the frame's media time and wall-clock capture time in
- * nanoseconds, the pop that annotated it and the output's tags.
+ * nanoseconds, and the output's tags. The annotation's `source` (`pop:<annotationSource>`) names the output that wrote it.
  */
 export interface AssetSourceMetadata {
     origin: string
@@ -143,7 +143,6 @@ export interface AssetSourceMetadata {
     media_id?: string | null
     timestamp_ns?: number | null
     captured_at_ns?: number | null
-    pop?: string | null
     tags?: string[]
 }
 
