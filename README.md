@@ -263,6 +263,7 @@ const job = await endpoint.process({
 - `dataset.maxAssetsPerMinute` is 1 to 6, 6 by default. An event over it is skipped, not retried, and counted as `output_throttled`.
 - `dataset.partition` names the partition the assets go in. `dataset.tags`, at most 32 non-empty tags of up to 128 bytes each, are kept in each asset's `source_metadata`.
 - It takes no `batch`, and a group (`uploadGroup`, `uploadStreamGroup`, `loadFromGroup`) takes no dataset output yet.
+- The annotations' source is `pop:<name>`, from the pop's optional `name` (`Pop.name`: its name, or the alias you know it by), and `pop:inline` for a pop without one. `validatePop`, `EyePop.workerEndpoint()` and `changePop` refuse a `name` longer than 128 characters or with a `/` or a control character before it is sent, as the server does; an older server ignores `name`. Needs eyepop-instance#845.
 
 The SDK refuses these with `SourceOutputError` before anything is sent. It knows a source is video or live when it is an `rtsp://` or `rtmp://` url, a live upload, a media stream, or an upload whose content type is `video/...`; for other sources the server checks `events`.
 

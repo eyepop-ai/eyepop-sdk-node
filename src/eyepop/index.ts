@@ -137,6 +137,7 @@ export {
     PopDepthMap,
     SourceDefaults,
     validatePop,
+    MAX_POP_NAME_LENGTH,
 } from './worker/worker_types'
 
 export {

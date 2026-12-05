@@ -380,6 +380,12 @@ export interface SourceDefaults {
 }
 
 export interface Pop {
+    /**
+     * What the pop is called: its name, or the alias its caller knows it by. It changes nothing the pop runs; a
+     * dataset output names its annotations' source by it, `pop:<name>`, and `pop:inline` without it (eyepop-instance
+     * #845). At most 128 characters, without a slash or a control character. An older server ignores it.
+     */
+    name?: string
     components: PopComponent[]
     postTransform?: string
     defaults?: SourceDefaults
@@ -393,6 +399,9 @@ export interface Pop {
  * these too, but as a 400 once the Pop is already in flight.
  */
 export function validatePop(pop: Pop): void {
+    if (pop.name !== undefined) {
+        validatePopName(pop.name)
+    }
     if (pop.depthMap !== undefined) {
         // naming no ability is a depth branch that cannot be built, and naming
         // two is a Pop with no right answer
@@ -404,6 +413,23 @@ export function validatePop(pop: Pop): void {
         validateCamera(pop.defaults.camera)
     }
     validateForwards(pop.components)
+}
+
+/** The longest name a pop may have, in characters (code points). */
+export const MAX_POP_NAME_LENGTH = 128
+
+// As the server refuses it: a dataset annotation's source cannot carry a name too long, a slash (which separates its
+// /selected) or a control character (Unicode Cc).
+function validatePopName(name: string): void {
+    if (typeof name !== 'string') {
+        throw new Error('pop name must be a string')
+    }
+    if ([...name].length > MAX_POP_NAME_LENGTH) {
+        throw new Error(`pop name is longer than ${MAX_POP_NAME_LENGTH} characters`)
+    }
+    if (/[/\u0000-\u001f\u007f-\u009f]/.test(name)) {
+        throw new Error(`pop name ${JSON.stringify(name)} has a slash or a control character`)
+    }
 }
 
 /**

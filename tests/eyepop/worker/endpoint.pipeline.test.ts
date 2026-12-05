@@ -655,6 +655,20 @@ describe('pipeline mode (SDK-27)', () => {
         expect(fake.exchanges).toEqual(['Bearer the api key'])
     })
 
+    test('a pop name goes on the setPop as name, and a bad one is refused before it is sent (AIW-212)', async () => {
+        const NAMED: Pop = { ...PERSON, name: 'people-counter' }
+        const ep = endpoint({ pop: NAMED })
+        await ep.connect()
+        const refused = await ep.changePop({ ...PERSON, name: 'site/counter' }).then(
+            () => null,
+            e => e,
+        )
+        await ep.disconnect()
+        expect((refused as Error).message).toContain('has a slash or a control character')
+        expect(pops(only())).toEqual([NAMED])
+        expect((pops(only())[0] as Record<string, unknown>)['name']).toBe('people-counter')
+    })
+
     test('changePop sets the pop, and a refused pop rejects and keeps the last one', async () => {
         const ep = endpoint({ pop: PERSON })
         await ep.connect()
