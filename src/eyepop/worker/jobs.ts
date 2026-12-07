@@ -30,6 +30,9 @@ export function uploadMediaCacheQuery(params: ProcessParams): Record<string, str
     return params.mediaCacheSeconds !== undefined ? { mediaCacheSeconds: String(params.mediaCacheSeconds) } : {}
 }
 
+/** How long the end of a result stream waits for its side request (the upload beside it) to settle. */
+const SIDE_SETTLE_MS = 5_000
+
 export class AbstractJob implements ResultStream {
     protected _getSession: () => Promise<WorkerSession>
 
@@ -47,6 +50,9 @@ export class AbstractJob implements ResultStream {
     // A failure on a side request (the async upload beside a prepared result stream). It aborts the result
     // stream, and the iterator throws it instead of ending as if the job had been cancelled.
     protected _sideFailure: Error | undefined = undefined
+    // The side request's outcome, settled whether it failed or not. The result stream can end before the upload's
+    // response is in, so its end waits for this, at most SIDE_SETTLE_MS: a live upload can still be going.
+    protected _sideSettled: Promise<void> | undefined = undefined
 
     // The recording's mediaId, from the instance's recording event (spec 025), and the pipeline's warnings.
     private _mediaId: string | undefined = undefined
@@ -72,11 +78,28 @@ export class AbstractJob implements ResultStream {
             } catch (e) {
                 throw job._sideFailure ?? e
             }
+            await job.sideSettled()
             if (job._sideFailure) {
                 throw job._sideFailure
             }
         }
         return withSideFailure()
+    }
+
+    /**
+     * Wait for the side request's outcome, at most SIDE_SETTLE_MS; a cancel settles it at once, as its abort ends
+     * the request.
+     */
+    private async sideSettled(): Promise<void> {
+        if (this._sideSettled === undefined) {
+            return
+        }
+        let timer: ReturnType<typeof setTimeout> | undefined
+        try {
+            await Promise.race([this._sideSettled, new Promise<void>(resolve => (timer = setTimeout(resolve, SIDE_SETTLE_MS)))])
+        } finally {
+            clearTimeout(timer)
+        }
     }
 
     protected failSide(failure: Error): void {
@@ -249,7 +272,7 @@ export class UploadJob extends AbstractJob {
     private readonly _needsFullDuplex: boolean
     private readonly _videoMode: VideoMode | undefined
     private readonly _live: boolean | undefined
-    private readonly _realTime: boolean
+    private readonly _paced: boolean
     get [Symbol.toStringTag](): string {
         return 'uploadJob'
     }
@@ -265,7 +288,7 @@ export class UploadJob extends AbstractJob {
         requestLogger: Logger,
         uploadBodyFactory?: () => Promise<UploadBody>,
         version: PredictionVersion = DEFAULT_PREDICTION_VERSION,
-        liveUpload: { live?: boolean | undefined; realTime?: boolean | undefined } = {},
+        liveUpload: { live?: boolean | undefined; paced?: boolean | undefined } = {},
     ) {
         super(params, getSession, client, requestLogger, version)
         this._uploadStream = stream
@@ -274,8 +297,8 @@ export class UploadJob extends AbstractJob {
         this._size = size
         this._videoMode = videoMode
         this._live = liveUpload.live
-        // sent as it is captured: the session's pipeline does not pace it again (AIW-201)
-        this._realTime = liveUpload.live === true && liveUpload.realTime === true
+        // a live upload is not paced to its timestamps unless it says so (AIW-201)
+        this._paced = liveUpload.live === true && liveUpload.paced === true
         // A streamed video gets results while it is still uploading. Behind the session ingress (Traefik) a
         // response that starts before the request body ends cuts the rest of the upload, whatever the client
         // can do, so a streamed video always goes up as an async upload beside a prepareSource result stream
@@ -284,13 +307,13 @@ export class UploadJob extends AbstractJob {
         this._needsFullDuplex = mimeType.startsWith('video/') && (videoMode == VideoMode.STREAM || liveUpload.live === true)
     }
 
-    /** isLive as the caller gave it, and realTime for a live upload sent as it is captured (AIW-201). */
+    /** isLive as the caller gave it, and paced for a live upload the pipeline paces to its timestamps (AIW-201). */
     private setLiveQuery(queryParams: URLSearchParams): void {
         if (this._live !== undefined) {
             queryParams.set('isLive', String(this._live))
         }
-        if (this._realTime) {
-            queryParams.set('realTime', 'true')
+        if (this._paced) {
+            queryParams.set('paced', 'true')
         }
     }
 
@@ -375,7 +398,7 @@ export class UploadJob extends AbstractJob {
             }
             // The upload's outcome reaches the result stream: without it, the prepared stream would end or wait
             // with no word of why (AIW-163 made every streamed video take this path).
-            request
+            this._sideSettled = request
                 .then(async value => {
                     if (!value.ok) {
                         const text = await value.text().catch(() => '')

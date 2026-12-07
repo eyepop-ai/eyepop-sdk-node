@@ -479,29 +479,53 @@ describe('pipeline mode (SDK-27)', () => {
             await ep.disconnect()
         })
 
-        test('a live upload marked realTime says so; one that is not stays paced', async () => {
+        test('a live upload says realTime unless it says paced, and never both (AIW-201)', async () => {
             const ep = endpoint()
             await ep.connect()
-            expect(await first(await ep.process({ source: { stream: camera('ts ', 'bytes'), mimeType: 'video/mp2t', live: true, realTime: true } }))).toEqual(prediction(0))
-            expect(await first(await ep.process({ source: { stream: camera('recorded'), mimeType: 'video/mp2t', live: true } }))).toEqual(prediction(0))
+            expect(await first(await ep.process({ source: { stream: camera('cam'), mimeType: 'video/mp2t', live: true } }))).toEqual(prediction(0))
+            expect(await first(await ep.process({ source: { stream: camera('recorded'), mimeType: 'video/mp2t', live: true, paced: true } }))).toEqual(prediction(0))
+            expect(await first(await ep.process({ source: { stream: camera('marked'), mimeType: 'video/mp2t', live: true, realTime: true } }))).toEqual(prediction(0))
+            expect(await first(await ep.process({ source: { stream: camera('old paced'), mimeType: 'video/mp2t', live: true, realTime: false } }))).toEqual(prediction(0))
             await all(await ep.process({ source: { stream: camera('file'), mimeType: 'video/mp2t' } }))
             await ep.disconnect()
             // a live source holds its socket, so each went on its own: find them by their bytes
             const by = (bytes: string) => allSources().find(source => media(source['id']) === bytes) as Record<string, any>
-            const [marked, live, file] = [by('ts bytes'), by('recorded'), by('file')]
-            expect([marked['live'], marked['realTime']]).toEqual([true, true])
-            expect(live['live']).toBe(true)
-            expect('realTime' in live).toBe(false)
-            expect('live' in file || 'realTime' in file).toBe(false)
+            const members = (source: Record<string, any>) => [source['live'], source['paced'], source['realTime']]
+            expect(members(by('cam'))).toEqual([true, undefined, true])
+            expect(members(by('recorded'))).toEqual([true, true, undefined])
+            expect(members(by('marked'))).toEqual([true, undefined, true])
+            expect(members(by('old paced'))).toEqual([true, true, undefined])
+            expect(members(by('file'))).toEqual([undefined, undefined, undefined])
             expect(warnings).toEqual([])
         })
 
-        test('realTime without live rejects before anything is sent', async () => {
+        test.each([
+            ['realTime without live', { realTime: true }],
+            ['paced without live', { paced: true }],
+            ['paced with realTime', { live: true, paced: true, realTime: true }],
+        ])('%s rejects before anything is sent', async (_, options) => {
             const ep = endpoint()
             await ep.connect()
-            await expect(ep.process({ source: { stream: camera('x'), mimeType: 'video/mp2t', realTime: true } })).rejects.toThrow(/live/)
+            const refused = ep.process({ source: { stream: camera('x'), mimeType: 'video/mp2t', ...options } })
+            await expect(refused).rejects.toBeInstanceOf(PipelineCommandError)
+            await expect(refused).rejects.toMatchObject({ error: 'invalid_request' })
             await ep.disconnect()
             expect(allSources()).toEqual([])
+        })
+
+        test('an older pipeline API gets the paced live upload again without paced, and the stream loses no bytes', async () => {
+            fake.knowsPaced = false
+            const ep = endpoint()
+            await ep.connect()
+            expect(await first(await ep.process({ source: { stream: camera('first ', 'file'), mimeType: 'video/mp2t', live: true, paced: true } }))).toEqual(prediction(0))
+            expect(await first(await ep.process({ source: { stream: camera('second'), mimeType: 'video/mp2t', live: true, paced: true } }))).toEqual(prediction(0))
+            await ep.disconnect()
+            const [refused, ...sent] = allSources()
+            expect(refused?.['paced']).toBe(true)
+            expect(media(refused?.['id'])).toBeUndefined()
+            expect(sent.map(source => 'paced' in source || 'realTime' in source)).toEqual([false, false])
+            expect(sent.map(source => media(source['id'])).sort()).toEqual(['first file', 'second'])
+            expect(warnings.filter(line => line.includes('does not take paced'))).toHaveLength(1)
         })
 
         test('an older pipeline API gets the live upload again without realTime, and the stream loses no bytes', async () => {

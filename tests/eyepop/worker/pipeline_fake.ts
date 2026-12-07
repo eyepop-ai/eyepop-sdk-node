@@ -85,6 +85,8 @@ export class FakePipelineApi {
     knowsStopSource = true
     // False plays a pipeline API from before eyepop-pipeline#480, which refuses realTime as an unknown member.
     knowsRealTime = true
+    // False plays a pipeline API from before eyepop-pipeline#507, which refuses paced as an unknown member.
+    knowsPaced = true
     pipelineApiUrl: string | null | undefined = undefined
     exchanges: Array<string | undefined> = []
     exchangeQueries: string[] = []
@@ -389,6 +391,16 @@ class Run {
             }
             if (command['live'] !== true || command['upload'] === undefined) {
                 this.send({ type: 'error', id, error: 'invalid_request', message: 'realTime is taken on a live upload only' })
+                return
+            }
+        }
+        if ('paced' in command) {
+            if (!this._fake.knowsPaced) {
+                this.send({ type: 'error', id, error: 'invalid_request', message: 'json: unknown field "paced"' })
+                return
+            }
+            if (command['live'] !== true || command['upload'] === undefined || 'realTime' in command) {
+                this.send({ type: 'error', id, error: 'invalid_request', message: 'paced is taken on a live upload only, and not with realTime' })
                 return
             }
         }

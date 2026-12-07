@@ -64,17 +64,24 @@ export interface StreamSource {
     readonly videoMode?: VideoMode | undefined
     /**
      * A live upload: media that runs until it is stopped, such as a camera's MPEG-TS, rather than a file with an
-     * end. The pipeline drops frames it cannot keep up with instead of falling behind. A worker session sends it as
-     * `isLive`.
+     * end. The pipeline drops frames it cannot keep up with instead of falling behind, and does not pace it to its
+     * timestamps unless it says `paced`: a stream sent as it is captured keeps no sender stall as latency
+     * (AIW-201). A worker session sends it as `isLive`.
      */
     readonly live?: boolean | undefined
     /**
-     * A live upload sent as it is captured, such as a camera's MPEG-TS piped from the camera as it records. The
-     * pipeline then does not pace it to its timestamps again, so a stall in the sender does not stay on the
-     * stream's latency (eyepop-pipeline#480). Needs `live: true`. Leave it unset for a recorded file sent as live:
-     * unpaced, it plays as fast as it uploads. In pipeline mode it needs eyepop-worker 4.31.2 or later, and an older
-     * pipeline API gets the upload again without it. A worker session, local mode included, sends it as `realTime`
-     * (AIW-201); an instance that predates it ignores it and paces the upload.
+     * A live upload the pipeline paces to its own timestamps: set it for a recording sent as live, which unpaced
+     * plays as fast as it uploads. Off by default. Needs `live: true`, and cannot go with `realTime: true`; either
+     * is refused with a `PipelineCommandError` `invalid_request` before anything is sent. In pipeline mode a
+     * pipeline API from before eyepop-pipeline#507 refuses it, and the upload goes again without it (that API paces
+     * it anyway); a worker session sends it as `paced`, and an instance from before eyepop-instance#856 ignores it
+     * and paces every live upload.
+     */
+    readonly paced?: boolean | undefined
+    /**
+     * @deprecated A live upload is no longer paced unless it says `paced` (AIW-201). `realTime: true` is the same as
+     * leaving `paced` unset and cannot go with `paced: true`; `realTime: false` on a live upload is the same as
+     * `paced: true`. Needs `live: true` when true.
      */
     readonly realTime?: boolean | undefined
 }

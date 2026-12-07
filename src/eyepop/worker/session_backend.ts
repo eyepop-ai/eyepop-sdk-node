@@ -7,6 +7,7 @@ import { resolvePath } from '../shims/local_file'
 import { TransientPopId } from './worker_options'
 import { SourceOutputError, hasSourceOutputs } from './outputs'
 import { RelayRefusedError } from './relay'
+import { livePacing } from './pipeline_backend'
 import { WorkerBackend, WorkerContext, WorkerWork } from './worker_backend'
 import {
     AssetUuidSource,
@@ -446,17 +447,14 @@ export class SessionBackend implements WorkerBackend {
     private async uploadStream(source: StreamSource, params: ProcessParams): Promise<ResultStream> {
         this.refuseUploadOutputs(params)
         this.warnUploadReencode(params)
-        if (source.realTime === true && source.live !== true) {
-            // as the instance answers it: realTime is taken on a live upload only
-            throw new Error('realTime needs live: true: only a live upload is sent as it is captured')
-        }
-        // live and realTime go to the session's instance as isLive and realTime (AIW-201); an instance that predates
-        // realTime ignores it and paces the upload
+        const { paced } = livePacing(source)
+        // live and paced go to the session's instance as isLive and paced (AIW-201); an instance that predates
+        // paced ignores it and paces every live upload
         return await this.startConnected(
             async client =>
                 new UploadJob(source.stream, source.mimeType, source.size, source.videoMode, params, async () => this.session(), client, this.ctx.requestLogger, undefined, this.predictionVersion(), {
                     live: source.live,
-                    realTime: source.realTime,
+                    paced,
                 }),
             true,
         )
