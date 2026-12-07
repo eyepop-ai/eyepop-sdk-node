@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- A worker session's live stream upload says it is live, and real time when it is (AIW-201). In local mode against an on-premise instance, a `stream` source with `live: true` now sends `isLive=true`, and with `realTime: true` also `realTime=true`, so the instance's pipeline does not pace an upload sent as it is captured, and a stall in the sender does not stay on its latency. Before, a worker session dropped both with a warning: the upload was not live at all. A live video now goes up streamed beside a prepared source, as a `videoMode: STREAM` video does. `realTime: true` without `live: true` is refused before anything is sent, as in pipeline mode. Needs eyepop-instance#856 for `realTime`; an older instance ignores it and paces the upload.
+
 ## [4.5.0] - 2026-12-02
 
 ### Added

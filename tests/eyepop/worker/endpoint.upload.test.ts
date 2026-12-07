@@ -324,4 +324,103 @@ describe('EyePopSdk endpoint module upload', () => {
             await endpoint.disconnect()
         }
     })
+
+    // A worker session's live stream says so with isLive, and realTime when it is sent as it is captured, so the
+    // session's pipeline does not pace it again (AIW-201).
+    describe('a live stream on a worker session (AIW-201)', () => {
+        const fake_timestamp = Date.now()
+
+        async function uploadOnce(source: { stream: Uint8Array; mimeType: string; live?: boolean; realTime?: boolean }) {
+            const test_pop_id = uuidv4()
+            const test_pipeline_id = uuidv4()
+            const prepared_source_id = uuidv4()
+            prepMockServer(server, test_pop_id, test_pipeline_id)
+            const queries: Record<string, unknown>[] = []
+            const uploadRoute = server.post(`/worker/pipelines/${test_pipeline_id}/source`).mockImplementation(async ctx => {
+                await ctx.request.req.toArray()
+                queries.push({ ...ctx.request.query })
+                if (ctx.request.query['processing'] === 'sync') {
+                    ctx.status = 200
+                    ctx.response.headers['content-type'] = 'application/jsonl'
+                    ctx.body = JSON.stringify({ timestamp: fake_timestamp }) + '\n'
+                } else {
+                    ctx.status = 204
+                }
+            })
+            const prepareRoute = server.post(`/worker/pipelines/${test_pipeline_id}/prepareSource`).mockImplementation(ctx => {
+                ctx.status = 200
+                ctx.response.headers['content-type'] = 'application/jsonl'
+                ctx.body = JSON.stringify({ event: { type: 'prepared', source_id: prepared_source_id } }) + '\n' + JSON.stringify({ timestamp: fake_timestamp }) + '\n'
+            })
+            const fullDuplexClient: HttpClient = {
+                fetch: (input, init) => fetch(input, init),
+                async close() {},
+                isFullDuplex() {
+                    return true
+                },
+            }
+            const endpoint = EyePop.workerEndpoint({
+                eyepopUrl: server.getURL().toString(),
+                auth: { apiKey: test_api_key },
+                popId: test_pop_id,
+                stopJobs: false,
+                platformSupport: {
+                    createHttpClient: async () => fullDuplexClient,
+                    resolvePath: async () => {
+                        throw new Error('Path resolution is not used by this test')
+                    },
+                },
+            })
+            try {
+                await endpoint.connect()
+                const job = await endpoint.process({ source })
+                for await (const _ of await job) {
+                }
+                for (let i = 0; i < 50 && uploadRoute.mock.calls.length === 0; i++) {
+                    await new Promise(resolve => setTimeout(resolve, 10))
+                }
+            } finally {
+                await endpoint.disconnect()
+            }
+            expect(queries).toHaveLength(1)
+            return { query: queries[0]!, prepared: prepareRoute.mock.calls.length }
+        }
+
+        test('a live stream marked realTime sends isLive and realTime', async () => {
+            const { query } = await uploadOnce({ stream: new Uint8Array([0xff, 0xd8]), mimeType: 'image/jpeg', live: true, realTime: true })
+            expect(query['isLive']).toBe('true')
+            expect(query['realTime']).toBe('true')
+        })
+
+        test('a live stream without realTime sends isLive only', async () => {
+            const { query } = await uploadOnce({ stream: new Uint8Array([0xff, 0xd8]), mimeType: 'image/jpeg', live: true })
+            expect(query['isLive']).toBe('true')
+            expect(query['realTime']).toBeUndefined()
+        })
+
+        test('a live video is streamed beside a prepared source, with isLive and realTime', async () => {
+            const { query, prepared } = await uploadOnce({ stream: new Uint8Array([0x47, 0x40, 0x00, 0x10]), mimeType: 'video/mp2t', live: true, realTime: true })
+            expect(prepared).toBe(1)
+            expect(query['processing']).toBe('async')
+            expect(query['isLive']).toBe('true')
+            expect(query['realTime']).toBe('true')
+        })
+
+        test('realTime without live is refused before anything is sent', async () => {
+            const test_pop_id = uuidv4()
+            const test_pipeline_id = uuidv4()
+            prepMockServer(server, test_pop_id, test_pipeline_id)
+            const uploadRoute = server.post(`/worker/pipelines/${test_pipeline_id}/source`).mockImplementation(ctx => {
+                ctx.status = 500
+            })
+            const endpoint = EyePop.workerEndpoint({ eyepopUrl: server.getURL().toString(), auth: { apiKey: test_api_key }, popId: test_pop_id, stopJobs: false })
+            try {
+                await endpoint.connect()
+                await expect(endpoint.process({ source: { stream: new Uint8Array([1]), mimeType: 'video/mp2t', realTime: true } })).rejects.toThrow('realTime needs live: true')
+                expect(uploadRoute).not.toHaveBeenCalled()
+            } finally {
+                await endpoint.disconnect()
+            }
+        })
+    })
 })

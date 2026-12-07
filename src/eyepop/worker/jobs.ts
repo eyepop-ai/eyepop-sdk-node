@@ -248,6 +248,8 @@ export class UploadJob extends AbstractJob {
     private readonly _size: number | undefined
     private readonly _needsFullDuplex: boolean
     private readonly _videoMode: VideoMode | undefined
+    private readonly _live: boolean | undefined
+    private readonly _realTime: boolean
     get [Symbol.toStringTag](): string {
         return 'uploadJob'
     }
@@ -263,6 +265,7 @@ export class UploadJob extends AbstractJob {
         requestLogger: Logger,
         uploadBodyFactory?: () => Promise<UploadBody>,
         version: PredictionVersion = DEFAULT_PREDICTION_VERSION,
+        liveUpload: { live?: boolean | undefined; realTime?: boolean | undefined } = {},
     ) {
         super(params, getSession, client, requestLogger, version)
         this._uploadStream = stream
@@ -270,11 +273,25 @@ export class UploadJob extends AbstractJob {
         this._mimeType = mimeType
         this._size = size
         this._videoMode = videoMode
+        this._live = liveUpload.live
+        // sent as it is captured: the session's pipeline does not pace it again (AIW-201)
+        this._realTime = liveUpload.live === true && liveUpload.realTime === true
         // A streamed video gets results while it is still uploading. Behind the session ingress (Traefik) a
         // response that starts before the request body ends cuts the rest of the upload, whatever the client
         // can do, so a streamed video always goes up as an async upload beside a prepareSource result stream
         // (AIW-163). The Python SDK does the same.
-        this._needsFullDuplex = mimeType.startsWith('video/') && videoMode == VideoMode.STREAM
+        // A live video is never buffered, so it is streamed too.
+        this._needsFullDuplex = mimeType.startsWith('video/') && (videoMode == VideoMode.STREAM || liveUpload.live === true)
+    }
+
+    /** isLive as the caller gave it, and realTime for a live upload sent as it is captured (AIW-201). */
+    private setLiveQuery(queryParams: URLSearchParams): void {
+        if (this._live !== undefined) {
+            queryParams.set('isLive', String(this._live))
+        }
+        if (this._realTime) {
+            queryParams.set('realTime', 'true')
+        }
     }
 
     private async uploadBody(): Promise<UploadBody> {
@@ -300,6 +317,7 @@ export class UploadJob extends AbstractJob {
             if (this._videoMode !== undefined) {
                 queryParams.set('videoMode', this._videoMode)
             }
+            this.setLiveQuery(queryParams)
             if (this._version !== undefined) {
                 queryParams.set('version', this._version.toString())
             }
@@ -405,6 +423,7 @@ export class UploadJob extends AbstractJob {
             if (this._videoMode !== undefined) {
                 queryParams.set('videoMode', this._videoMode)
             }
+            this.setLiveQuery(queryParams)
             if (this._version !== undefined) {
                 queryParams.set('version', this._version.toString())
             }
