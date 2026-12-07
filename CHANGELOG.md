@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+- A live stream upload is paced to its timestamps only when it says `paced` (AIW-201; eyepop-pipeline#507, eyepop-instance#856). A `stream` source takes `paced: true`, which needs `live: true`; `paced` and `realTime` set to the same value (both `true` or both `false`) contradict each other, since `realTime` is the opposite of `paced`. Either is refused with `PipelineCommandError` `invalid_request` before anything is sent, in both modes. Before, the pipeline paced every live upload unless it said `realTime`, so a camera stream kept every sender stall as latency for good. Client impact: a `stream` uploaded with `live: true` is no longer paced unless it also says `paced: true`; set it for a recorded file sent as live, which unpaced plays as fast as it uploads. Pipeline mode sends `"paced": true` for a paced live upload and `"realTime": true` for an unpaced one, never both; a pipeline API that refuses `paced` (`unknown field "paced"`, it predates eyepop-pipeline#507 and paces every live upload) gets the upload again without it, every later one of the endpoint too, and a warning is logged once. In local mode against an on-premise instance, a worker session's live `stream` upload now sends `isLive=true`, and `paced=true` when paced; before, a worker session dropped `live` with a warning, so the upload was not live at all. A live video now goes up streamed beside a prepared source, as a `videoMode: STREAM` video does, and its result stream waits up to 5 s for that upload's outcome when it ends, so an upload that failed is not reported as a normal end. An instance from before eyepop-instance#856 ignores `paced` and paces every live upload.
+
+### Deprecated
+- `StreamSource.realTime`: a live upload is unpaced by default now. `realTime: true` is the same as leaving `paced` unset; `realTime: false` on a live upload is the same as `paced: true`.
+
 ## [4.5.0] - 2026-12-02
 
 ### Added

@@ -1,4 +1,4 @@
-import { EyePop, HttpClient, VideoMode } from '../../../src/eyepop'
+import { EyePop, HttpClient, PipelineCommandError, VideoMode } from '../../../src/eyepop'
 
 import { MockServer } from 'jest-mock-server'
 import { describe, expect, test } from '@jest/globals'
@@ -323,5 +323,151 @@ describe('EyePopSdk endpoint module upload', () => {
             resultStream?.end()
             await endpoint.disconnect()
         }
+    })
+
+    test('a streamed video job whose result stream ends before its failed upload answers fails (AIW-201)', async () => {
+        const test_pop_id = uuidv4()
+        const test_pipeline_id = uuidv4()
+        const prepared_source_id = uuidv4()
+        prepMockServer(server, test_pop_id, test_pipeline_id)
+        server.post(`/worker/pipelines/${test_pipeline_id}/source`).mockImplementation(async ctx => {
+            await ctx.request.req.toArray()
+            // answers after the result stream ended
+            await new Promise(resolve => setTimeout(resolve, 200))
+            ctx.status = 500
+            ctx.body = 'pipeline gone'
+        })
+        server.post(`/worker/pipelines/${test_pipeline_id}/prepareSource`).mockImplementation(ctx => {
+            ctx.status = 200
+            ctx.response.headers['content-type'] = 'application/jsonl'
+            ctx.body = JSON.stringify({ event: { type: 'prepared', source_id: prepared_source_id } }) + '\n'
+        })
+        const endpoint = EyePop.workerEndpoint({ eyepopUrl: server.getURL().toString(), auth: { apiKey: test_api_key }, popId: test_pop_id, stopJobs: false })
+        try {
+            await endpoint.connect()
+            const job = await endpoint.process({ source: { stream: new Uint8Array([0x47, 0x40]), mimeType: 'video/mp2t', live: true } })
+            const iterate = async () => {
+                for await (const _ of await job) {
+                }
+            }
+            await expect(iterate()).rejects.toBeInstanceOf(Error)
+        } finally {
+            await endpoint.disconnect()
+        }
+    })
+
+    // A worker session's live stream says so with isLive, and paced when the pipeline paces it to its timestamps;
+    // a live upload is not paced unless it says so (AIW-201).
+    describe('a live stream on a worker session (AIW-201)', () => {
+        const fake_timestamp = Date.now()
+
+        async function uploadOnce(source: { stream: Uint8Array; mimeType: string; live?: boolean; paced?: boolean; realTime?: boolean }) {
+            const test_pop_id = uuidv4()
+            const test_pipeline_id = uuidv4()
+            const prepared_source_id = uuidv4()
+            prepMockServer(server, test_pop_id, test_pipeline_id)
+            const queries: Record<string, unknown>[] = []
+            const uploadRoute = server.post(`/worker/pipelines/${test_pipeline_id}/source`).mockImplementation(async ctx => {
+                await ctx.request.req.toArray()
+                queries.push({ ...ctx.request.query })
+                if (ctx.request.query['processing'] === 'sync') {
+                    ctx.status = 200
+                    ctx.response.headers['content-type'] = 'application/jsonl'
+                    ctx.body = JSON.stringify({ timestamp: fake_timestamp }) + '\n'
+                } else {
+                    ctx.status = 204
+                }
+            })
+            const prepareRoute = server.post(`/worker/pipelines/${test_pipeline_id}/prepareSource`).mockImplementation(ctx => {
+                ctx.status = 200
+                ctx.response.headers['content-type'] = 'application/jsonl'
+                ctx.body = JSON.stringify({ event: { type: 'prepared', source_id: prepared_source_id } }) + '\n' + JSON.stringify({ timestamp: fake_timestamp }) + '\n'
+            })
+            const fullDuplexClient: HttpClient = {
+                fetch: (input, init) => fetch(input, init),
+                async close() {},
+                isFullDuplex() {
+                    return true
+                },
+            }
+            const endpoint = EyePop.workerEndpoint({
+                eyepopUrl: server.getURL().toString(),
+                auth: { apiKey: test_api_key },
+                popId: test_pop_id,
+                stopJobs: false,
+                platformSupport: {
+                    createHttpClient: async () => fullDuplexClient,
+                    resolvePath: async () => {
+                        throw new Error('Path resolution is not used by this test')
+                    },
+                },
+            })
+            try {
+                await endpoint.connect()
+                const job = await endpoint.process({ source })
+                for await (const _ of await job) {
+                }
+                for (let i = 0; i < 50 && uploadRoute.mock.calls.length === 0; i++) {
+                    await new Promise(resolve => setTimeout(resolve, 10))
+                }
+            } finally {
+                await endpoint.disconnect()
+            }
+            expect(queries).toHaveLength(1)
+            return { query: queries[0]!, prepared: prepareRoute.mock.calls.length }
+        }
+
+        test('a live stream sends isLive and is not paced', async () => {
+            const { query } = await uploadOnce({ stream: new Uint8Array([0xff, 0xd8]), mimeType: 'image/jpeg', live: true })
+            expect(query['isLive']).toBe('true')
+            expect(query['paced']).toBeUndefined()
+            expect(query['realTime']).toBeUndefined()
+        })
+
+        test('a live stream marked paced sends isLive and paced', async () => {
+            const { query } = await uploadOnce({ stream: new Uint8Array([0xff, 0xd8]), mimeType: 'image/jpeg', live: true, paced: true })
+            expect(query['isLive']).toBe('true')
+            expect(query['paced']).toBe('true')
+            expect(query['realTime']).toBeUndefined()
+        })
+
+        test('the deprecated realTime is no query: true leaves the live stream unpaced, false paces it', async () => {
+            const unpaced = await uploadOnce({ stream: new Uint8Array([0xff, 0xd8]), mimeType: 'image/jpeg', live: true, realTime: true })
+            expect([unpaced.query['isLive'], unpaced.query['paced'], unpaced.query['realTime']]).toEqual(['true', undefined, undefined])
+            const paced = await uploadOnce({ stream: new Uint8Array([0xff, 0xd8]), mimeType: 'image/jpeg', live: true, realTime: false })
+            expect([paced.query['isLive'], paced.query['paced'], paced.query['realTime']]).toEqual(['true', 'true', undefined])
+        })
+
+        test('a live video is streamed beside a prepared source, with isLive and paced', async () => {
+            const { query, prepared } = await uploadOnce({ stream: new Uint8Array([0x47, 0x40, 0x00, 0x10]), mimeType: 'video/mp2t', live: true, paced: true })
+            expect(prepared).toBe(1)
+            expect(query['processing']).toBe('async')
+            expect(query['isLive']).toBe('true')
+            expect(query['paced']).toBe('true')
+        })
+
+        test.each([
+            ['paced without live', { paced: true }],
+            ['realTime without live', { realTime: true }],
+            ['paced with realTime', { live: true, paced: true, realTime: true }],
+            ['paced: false with realTime: false', { live: true, paced: false, realTime: false }],
+        ])('%s is refused before anything is sent', async (_, options) => {
+            const test_pop_id = uuidv4()
+            const test_pipeline_id = uuidv4()
+            prepMockServer(server, test_pop_id, test_pipeline_id)
+            const uploadRoute = server.post(`/worker/pipelines/${test_pipeline_id}/source`).mockImplementation(ctx => {
+                ctx.status = 500
+            })
+            const endpoint = EyePop.workerEndpoint({ eyepopUrl: server.getURL().toString(), auth: { apiKey: test_api_key }, popId: test_pop_id, stopJobs: false })
+            try {
+                await endpoint.connect()
+                const refused = endpoint.process({ source: { stream: new Uint8Array([1]), mimeType: 'video/mp2t', ...options } })
+                await expect(refused).rejects.toBeInstanceOf(PipelineCommandError)
+                await expect(refused).rejects.toMatchObject({ error: 'invalid_request' })
+                expect(uploadRoute).not.toHaveBeenCalled()
+            } finally {
+                await endpoint.disconnect()
+            }
+        })
     })
 })
