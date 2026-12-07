@@ -503,6 +503,7 @@ describe('pipeline mode (SDK-27)', () => {
             ['realTime without live', { realTime: true }],
             ['paced without live', { paced: true }],
             ['paced with realTime', { live: true, paced: true, realTime: true }],
+            ['paced: false with realTime: false', { live: true, paced: false, realTime: false }],
         ])('%s rejects before anything is sent', async (_, options) => {
             const ep = endpoint()
             await ep.connect()

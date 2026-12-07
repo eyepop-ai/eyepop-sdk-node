@@ -71,8 +71,8 @@ export interface StreamSource {
     readonly live?: boolean | undefined
     /**
      * A live upload the pipeline paces to its own timestamps: set it for a recording sent as live, which unpaced
-     * plays as fast as it uploads. Off by default. Needs `live: true`, and cannot go with `realTime: true`; either
-     * is refused with a `PipelineCommandError` `invalid_request` before anything is sent. In pipeline mode a
+     * plays as fast as it uploads. Off by default. Needs `live: true` when true, and cannot be set to the same value
+     * as `realTime` (`realTime` is its opposite); either is refused with a `PipelineCommandError` `invalid_request` before anything is sent. In pipeline mode a
      * pipeline API from before eyepop-pipeline#507 refuses it, and the upload goes again without it (that API paces
      * it anyway); a worker session sends it as `paced`, and an instance from before eyepop-instance#856 ignores it
      * and paces every live upload.
@@ -80,8 +80,8 @@ export interface StreamSource {
     readonly paced?: boolean | undefined
     /**
      * @deprecated A live upload is no longer paced unless it says `paced` (AIW-201). `realTime: true` is the same as
-     * leaving `paced` unset and cannot go with `paced: true`; `realTime: false` on a live upload is the same as
-     * `paced: true`. Needs `live: true` when true.
+     * leaving `paced` unset; `realTime: false` on a live upload is the same as `paced: true`. Set together with
+     * `paced` to the same value, it contradicts it and is refused. Needs `live: true` when true.
      */
     readonly realTime?: boolean | undefined
 }

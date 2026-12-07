@@ -450,6 +450,7 @@ describe('EyePopSdk endpoint module upload', () => {
             ['paced without live', { paced: true }],
             ['realTime without live', { realTime: true }],
             ['paced with realTime', { live: true, paced: true, realTime: true }],
+            ['paced: false with realTime: false', { live: true, paced: false, realTime: false }],
         ])('%s is refused before anything is sent', async (_, options) => {
             const test_pop_id = uuidv4()
             const test_pipeline_id = uuidv4()

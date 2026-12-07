@@ -85,8 +85,8 @@ export class PipelineCommandError extends Error {
 
 /**
  * Whether a stream upload is live, and whether the pipeline paces it to its own timestamps (AIW-201): only a live
- * upload that says `paced` is, or the deprecated `realTime: false`. Refuses `paced` or `realTime` without
- * `live: true`, and `paced` with `realTime`, as the pipeline API answers them, in either mode.
+ * upload that says `paced` is, or the deprecated `realTime: false`. Refuses `paced` or `realTime` true without
+ * `live: true`, and `paced` and `realTime` set to the same value, which contradict each other, in either mode.
  * @internal
  */
 export function livePacing(source: StreamSource): { live: boolean; paced: boolean } {
@@ -97,8 +97,9 @@ export function livePacing(source: StreamSource): { live: boolean; paced: boolea
     if (source.realTime === true && !live) {
         throw new PipelineCommandError('invalid_request', 'realTime needs live: true: only a live upload is sent as it is captured')
     }
-    if (source.paced === true && source.realTime === true) {
-        throw new PipelineCommandError('invalid_request', 'paced and realTime contradict each other: a live upload sent as it is captured is not paced')
+    if (source.paced !== undefined && source.paced === source.realTime) {
+        // realTime is the opposite of paced, so the same value for both contradicts itself
+        throw new PipelineCommandError('invalid_request', `paced: ${source.paced} and realTime: ${source.realTime} contradict each other: realTime: true is unpaced, realTime: false is paced`)
     }
     if (!live) {
         return { live, paced: false }
