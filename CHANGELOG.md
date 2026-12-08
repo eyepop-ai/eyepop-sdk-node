@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [4.7.0] - 2026-12-08
+
 ### Added
 - **Auto-annotate jobs on the data endpoint** (VREE-365): `createAutoAnnotateJob`, `listAutoAnnotateJobs`, `getAutoAnnotateJob`, `listAutoAnnotateJobItems`, `stopAutoAnnotateJob`, `resumeAutoAnnotateJob`, `deleteAutoAnnotateJob` and `waitForAutoAnnotateJob`, with the types `AutoAnnotateJobCreate`, `AutoAnnotateJobFilter`, `AutoAnnotateJobSort`, `AutoAnnotateJob`, `AutoAnnotateJobItem`, `Page<T>`, the enums `AutoAnnotateJobStatus`, `AutoAnnotateJobStopReason`, `AutoAnnotateJobItemStatus` and `AutoAnnotateJobTimeoutError`. Needs a Dataset API with auto-annotate jobs. A job's `annotation_source` is the `source` of the annotations it writes. See the data endpoint README and `examples/data/auto_annotate_job.ts`.
 - **`DataApiError`**: a data call answered with a non-2xx status throws it, with `status`, `code` (the API's `detail.code`, e.g. `token_validity_too_short`) and `detail`. It is an `Error` with the same message as before, so code matching the message keeps working.
