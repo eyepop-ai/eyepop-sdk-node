@@ -374,6 +374,9 @@ function withVlmModel(ability: VlmAbility): VlmAbility {
 // to console.warn like the EYEPOP_ACCOUNT_ID warning in index.ts. The Python SDK's DeprecationWarning
 // behaves the same way.
 let warnedWorkerRelease = false
+
+/** `WebSocket.OPEN`; the constant is not on every runtime's shim. */
+const WS_OPEN = 1
 let warnedAutoAnnotateDatasetVersion = false
 
 /**
@@ -850,8 +853,8 @@ export class DataEndpoint extends Endpoint<DataEndpoint> {
             }
         }
         const dataset_uuid = job.dataset_uuid
-        this.addDatasetEventHandler(dataset_uuid, onChange)
         try {
+            this.addDatasetEventHandler(dataset_uuid, onChange)
             while (true) {
                 const remainingMs = deadline != null ? deadline - Date.now() : Infinity
                 if (remainingMs <= 0) {
@@ -1238,12 +1241,7 @@ export class DataEndpoint extends Endpoint<DataEndpoint> {
         if (event_handlers === undefined) {
             event_handlers = []
             this._dataset_uuid_to_event_handlers.set(dataset_uuid, event_handlers)
-            const ws = this._ws
-            if (ws) {
-                const msg = JSON.stringify({ subscribe: { dataset_uuid: dataset_uuid } })
-                this._requestLogger.debug('ws send: %s', msg)
-                ws.send(msg)
-            }
+            this.sendIfOpen({ subscribe: { dataset_uuid: dataset_uuid } })
         }
         if (event_handlers.find(h => h === eventHandler) !== eventHandler) {
             this._logger.debug('addDatasetEventHandler event_handlers=%s', event_handlers)
@@ -1259,12 +1257,7 @@ export class DataEndpoint extends Endpoint<DataEndpoint> {
         event_handlers = event_handlers.filter(h => h !== eventHandler)
         this._dataset_uuid_to_event_handlers.set(dataset_uuid, event_handlers)
         if (event_handlers.length == 0) {
-            const ws = this._ws
-            if (ws) {
-                const msg = JSON.stringify({ unsubscribe: { dataset_uuid: dataset_uuid } })
-                this._requestLogger.debug('ws send: %s', msg)
-                ws.send(msg)
-            }
+            this.sendIfOpen({ unsubscribe: { dataset_uuid: dataset_uuid } })
             this._dataset_uuid_to_event_handlers.delete(dataset_uuid)
         }
     }
@@ -1274,13 +1267,21 @@ export class DataEndpoint extends Endpoint<DataEndpoint> {
         if (event_handlers === undefined) {
             return
         }
+        this.sendIfOpen({ unsubscribe: { dataset_uuid: dataset_uuid } })
+        this._dataset_uuid_to_event_handlers.delete(dataset_uuid)
+    }
+
+    /**
+     * Sends a (un)subscribe message only on an open socket: `send()` throws while it is connecting, and the socket
+     * subscribes every registered dataset once it opens.
+     */
+    private sendIfOpen(message: object): void {
         const ws = this._ws
-        if (ws) {
-            const msg = JSON.stringify({ unsubscribe: { dataset_uuid: dataset_uuid } })
+        if (ws && ws.readyState === WS_OPEN) {
+            const msg = JSON.stringify(message)
             this._requestLogger.debug('ws send: %s', msg)
             ws.send(msg)
         }
-        this._dataset_uuid_to_event_handlers.delete(dataset_uuid)
     }
 
     public async startWorkflow(account_uuid: string, template_name: string, workflow: CreateWorkflow): Promise<Workflow> {

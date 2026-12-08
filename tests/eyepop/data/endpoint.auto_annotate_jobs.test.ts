@@ -9,6 +9,7 @@ import {
     DataApiError,
     DataEndpoint,
     EyePop,
+    OnChangeEvent,
 } from '../../../src/eyepop'
 
 import { MockServer } from 'jest-mock-server'
@@ -54,6 +55,10 @@ function job(status: AutoAnnotateJobStatus = AutoAnnotateJobStatus.queued, chang
 
 function event(auto_annotate_job_uuid: string): ChangeEvent {
     return { change_type: ChangeType.auto_annotate_job_modified, account_uuid: ACCOUNT, dataset_uuid: DATASET, auto_annotate_job_uuid }
+}
+
+function datasetHandlers(endpoint: DataEndpoint): OnChangeEvent[] {
+    return (endpoint as unknown as { _dataset_uuid_to_event_handlers: Map<string, OnChangeEvent[]> })._dataset_uuid_to_event_handlers.get(DATASET) ?? []
 }
 
 function dispatch(endpoint: DataEndpoint, change: ChangeEvent): Promise<void> {
@@ -231,7 +236,7 @@ describe('auto-annotate jobs on the data endpoint', () => {
         await using(async endpoint => {
             endpoint.addDatasetEventHandler(DATASET, other)
             const waiting = endpoint.waitForAutoAnnotateJob(JOB, { timeoutMs: 5000, pollIntervalMs: 60_000 })
-            while (route.mock.calls.length < 1) {
+            while (datasetHandlers(endpoint).length < 2) {
                 await new Promise(resolve => setTimeout(resolve, 5))
             }
             await dispatch(endpoint, event('another-job'))
@@ -273,5 +278,28 @@ describe('auto-annotate jobs on the data endpoint', () => {
         } finally {
             warn.mockRestore()
         }
+    })
+
+    test('a dataset subscription waits for the socket to open', async () => {
+        const sent: string[] = []
+        const socket = {
+            readyState: 0,
+            send: (msg: string) => {
+                if (socket.readyState !== 1) throw new Error('still connecting')
+                sent.push(msg)
+            },
+        }
+
+        await using(async endpoint => {
+            ;(endpoint as unknown as { _ws: unknown })._ws = socket
+            const handler = async () => {}
+            expect(() => endpoint.addDatasetEventHandler(DATASET, handler)).not.toThrow()
+            endpoint.removeDatasetEventHandler(DATASET, handler)
+            socket.readyState = 1
+            endpoint.addDatasetEventHandler(DATASET, handler)
+            ;(endpoint as unknown as { _ws: unknown })._ws = null
+        })
+
+        expect(sent).toEqual([JSON.stringify({ subscribe: { dataset_uuid: DATASET } })])
     })
 })
