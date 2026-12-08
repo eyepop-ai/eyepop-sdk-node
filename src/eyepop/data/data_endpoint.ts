@@ -16,8 +16,16 @@ import {
     AutoAnnotateParams,
     AutoPromptConfig,
     AutoTask,
+    AutoAnnotateJob,
+    AutoAnnotateJobCreate,
+    AutoAnnotateJobItem,
     ChangeEvent,
     ChangeType,
+    ListAutoAnnotateJobItemsOptions,
+    ListAutoAnnotateJobsOptions,
+    Page,
+    TERMINAL_AUTO_ANNOTATE_JOB_STATUSES,
+    WaitForAutoAnnotateJobOptions,
     CreateWorkflow,
     DataApiType,
     DataSession,
@@ -85,6 +93,49 @@ function ws_failure_reason(event: unknown, sourceError: unknown): string {
         return sourceError
     }
     return (event as { message?: string })?.message ?? ''
+}
+
+/**
+ * A non-2xx answer of the Data API. `detail` is the API's JSON `detail` (a string or an object), `code` its
+ * `detail.code` when it has one, e.g. `token_validity_too_short`, whose `detail` also carries `expires_in_s` and
+ * `required_s`. The message is the one a plain `Error` carried before.
+ */
+export class DataApiError extends Error {
+    readonly status: number
+    readonly code: string | undefined
+    readonly detail: unknown
+
+    constructor(status: number, statusText: string, body: string | undefined) {
+        super(body !== undefined ? `Request failed with ${status} ${statusText}: ${body}` : `Request failed with ${status} ${statusText}`)
+        this.name = 'DataApiError'
+        this.status = status
+        this.detail = apiErrorDetail(body)
+        const code = (this.detail as { code?: unknown } | null)?.code
+        this.code = typeof code === 'string' ? code : undefined
+    }
+}
+
+function apiErrorDetail(body: string | undefined): unknown {
+    if (body === undefined) {
+        return undefined
+    }
+    try {
+        const parsed = JSON.parse(body)
+        return parsed !== null && typeof parsed === 'object' && 'detail' in parsed ? parsed.detail : parsed
+    } catch {
+        return body
+    }
+}
+
+/** Rejects a `waitForAutoAnnotateJob` whose job did not finish in time. */
+export class AutoAnnotateJobTimeoutError extends Error {
+    readonly job: AutoAnnotateJob
+
+    constructor(job: AutoAnnotateJob, timeoutMs: number) {
+        super(`auto-annotate job ${job.uuid} is still ${job.status} after ${timeoutMs} ms`)
+        this.name = 'TimeoutError'
+        this.job = job
+    }
 }
 
 export class EyePopDataWebSocketError extends Error {
@@ -323,6 +374,10 @@ function withVlmModel(ability: VlmAbility): VlmAbility {
 // to console.warn like the EYEPOP_ACCOUNT_ID warning in index.ts. The Python SDK's DeprecationWarning
 // behaves the same way.
 let warnedWorkerRelease = false
+
+/** `WebSocket.OPEN`; the constant is not on every runtime's shim. */
+const WS_OPEN = 1
+let warnedAutoAnnotateDatasetVersion = false
 
 /**
  * Checks `model` and the deprecated `worker_release` of a VLM ability create or update, warns once
@@ -644,9 +699,9 @@ export class DataEndpoint extends Endpoint<DataEndpoint> {
 
         if (!response.ok) {
             if (contentType && (contentType.toLowerCase().startsWith('application/json') || contentType.toLowerCase().startsWith('text/'))) {
-                throw new Error(`Request failed with ${response.status} ${response.statusText}: ${await response.text()}`)
+                throw new DataApiError(response.status, response.statusText, await response.text())
             } else {
-                throw new Error(`Request failed with ${response.status} ${response.statusText}`)
+                throw new DataApiError(response.status, response.statusText, undefined)
             }
         }
 
@@ -716,12 +771,114 @@ export class DataEndpoint extends Endpoint<DataEndpoint> {
         })
     }
 
+    /** @deprecated Use `createAutoAnnotateJob`, a job you can watch, stop and resume. */
     async autoAnnotateDatasetVersion(dataset_uuid: string, dataset_version?: number, max_assets?: number): Promise<void> {
+        if (!warnedAutoAnnotateDatasetVersion) {
+            warnedAutoAnnotateDatasetVersion = true
+            console.warn('autoAnnotateDatasetVersion is deprecated, use createAutoAnnotateJob instead')
+        }
         const versionQuery = dataset_version ? `&dataset_version=${dataset_version}` : ''
         const maxAssetsQuery = max_assets ? `&max_assets=${max_assets}` : ''
         return this.request(`/datasets/${dataset_uuid}/auto_annotate?${versionQuery}${maxAssetsQuery}`, {
             method: 'POST',
         })
+    }
+
+    // Auto-annotate jobs
+
+    /**
+     * Creates a job annotating the dataset's modifiable version, or `dataset_version` when it is modifiable. A
+     * token that expires too soon for the job is answered 401 `token_validity_too_short`: the endpoint refreshes
+     * its token once and retries, then throws the `DataApiError`.
+     */
+    async createAutoAnnotateJob(dataset_uuid: string, create: AutoAnnotateJobCreate, dataset_version?: number): Promise<AutoAnnotateJob> {
+        const versionQuery = dataset_version != null ? `?dataset_version=${dataset_version}` : ''
+        return this.request(`/datasets/${encodeURIComponent(dataset_uuid)}/auto-annotate-jobs${versionQuery}`, {
+            method: 'POST',
+            body: JSON.stringify(create),
+            headers: { 'Content-Type': 'application/json' },
+        })
+    }
+
+    /** One page of the dataset's jobs, newest first unless sorted otherwise. */
+    async listAutoAnnotateJobs(dataset_uuid: string, options: ListAutoAnnotateJobsOptions = {}): Promise<Page<AutoAnnotateJob>> {
+        const params = pageParams(options)
+        if (options.sort != null) params.set('sort', options.sort)
+        if (options.order != null) params.set('order', options.order)
+        return this.request(`/datasets/${encodeURIComponent(dataset_uuid)}/auto-annotate-jobs?${params.toString()}`, { method: 'GET' })
+    }
+
+    async getAutoAnnotateJob(job_uuid: string): Promise<AutoAnnotateJob> {
+        return this.request(`/auto-annotate-jobs/${encodeURIComponent(job_uuid)}`, { method: 'GET' })
+    }
+
+    /** One page of the job's assets in processing order, e.g. `status: failed` with their errors. */
+    async listAutoAnnotateJobItems(job_uuid: string, options: ListAutoAnnotateJobItemsOptions = {}): Promise<Page<AutoAnnotateJobItem>> {
+        return this.request(`/auto-annotate-jobs/${encodeURIComponent(job_uuid)}/items?${pageParams(options).toString()}`, { method: 'GET' })
+    }
+
+    /** Asks the job to stop; it ends `stopped` once its in-flight assets are done. */
+    async stopAutoAnnotateJob(job_uuid: string): Promise<AutoAnnotateJob> {
+        return this.request(`/auto-annotate-jobs/${encodeURIComponent(job_uuid)}/stop`, { method: 'POST' })
+    }
+
+    /** Resumes a stopped job with this endpoint's token, refreshed and retried like on create. */
+    async resumeAutoAnnotateJob(job_uuid: string): Promise<AutoAnnotateJob> {
+        return this.request(`/auto-annotate-jobs/${encodeURIComponent(job_uuid)}/resume`, { method: 'POST' })
+    }
+
+    /** Deletes a finished job's record; the annotations it wrote stay. */
+    async deleteAutoAnnotateJob(job_uuid: string): Promise<void> {
+        await this.request(`/auto-annotate-jobs/${encodeURIComponent(job_uuid)}`, { method: 'DELETE' })
+    }
+
+    /**
+     * Resolves with the job once it is `completed`, `stopped` or `failed`. With events enabled the job is fetched
+     * again on each of its change events, and every `pollIntervalMs` in case one was lost; without, it is polled.
+     * Rejects with an `AutoAnnotateJobTimeoutError` after `timeoutMs`.
+     */
+    async waitForAutoAnnotateJob(job_uuid: string, options: WaitForAutoAnnotateJobOptions = {}): Promise<AutoAnnotateJob> {
+        const pollIntervalMs = options.pollIntervalMs ?? 30_000
+        const deadline = options.timeoutMs != null ? Date.now() + options.timeoutMs : undefined
+        let job = await this.getAutoAnnotateJob(job_uuid)
+        if (TERMINAL_AUTO_ANNOTATE_JOB_STATUSES.includes(job.status)) {
+            return job
+        }
+        let changed = false
+        let wake: (() => void) | undefined
+        const onChange: OnChangeEvent = async event => {
+            if (event.auto_annotate_job_uuid === job_uuid) {
+                changed = true
+                wake?.()
+            }
+        }
+        const dataset_uuid = job.dataset_uuid
+        try {
+            this.addDatasetEventHandler(dataset_uuid, onChange)
+            while (true) {
+                const remainingMs = deadline != null ? deadline - Date.now() : Infinity
+                if (remainingMs <= 0) {
+                    throw new AutoAnnotateJobTimeoutError(job, options.timeoutMs as number)
+                }
+                if (!changed) {
+                    await new Promise<void>(resolve => {
+                        const timer = setTimeout(resolve, Math.min(pollIntervalMs, remainingMs))
+                        wake = () => {
+                            clearTimeout(timer)
+                            resolve()
+                        }
+                    })
+                    wake = undefined
+                }
+                changed = false
+                job = await this.getAutoAnnotateJob(job_uuid)
+                if (TERMINAL_AUTO_ANNOTATE_JOB_STATUSES.includes(job.status)) {
+                    return job
+                }
+            }
+        } finally {
+            this.removeDatasetEventHandler(dataset_uuid, onChange)
+        }
     }
 
     async deleteDatasetVersion(dataset_uuid: string, dataset_version: number): Promise<Dataset> {
@@ -830,12 +987,25 @@ export class DataEndpoint extends Endpoint<DataEndpoint> {
         })
     }
 
-    async getAsset(asset_uuid: string, dataset_uuid?: string, dataset_version?: number, include_annotations: boolean = false, top_k?: number): Promise<Asset> {
+    /**
+     * `include_sources` limits the asset's annotations to those with these sources: pass an auto-annotate job's
+     * `annotation_source` with `include_annotations` for the annotation that job wrote, even when another one is the
+     * asset's default.
+     */
+    async getAsset(
+        asset_uuid: string,
+        dataset_uuid?: string,
+        dataset_version?: number,
+        include_annotations: boolean = false,
+        top_k?: number,
+        include_sources?: string[],
+    ): Promise<Asset> {
         const versionQuery = dataset_version ? `&dataset_version=${dataset_version}` : ''
         const annotationsQuery = include_annotations ? '&include_annotations=true' : ''
         const datasetQuery = dataset_uuid ? `&dataset_uuid=${dataset_uuid}` : ''
         const topKQuery = top_k ? `&top_k=${top_k}` : ''
-        return this.request(`/assets/${asset_uuid}?${datasetQuery}${versionQuery}${annotationsQuery}${topKQuery}`, {
+        const sourcesQuery = (include_sources ?? []).map(source => `&include_source=${encodeURIComponent(source)}`).join('')
+        return this.request(`/assets/${asset_uuid}?${datasetQuery}${versionQuery}${annotationsQuery}${topKQuery}${sourcesQuery}`, {
             method: 'GET',
         })
     }
@@ -1071,12 +1241,7 @@ export class DataEndpoint extends Endpoint<DataEndpoint> {
         if (event_handlers === undefined) {
             event_handlers = []
             this._dataset_uuid_to_event_handlers.set(dataset_uuid, event_handlers)
-            const ws = this._ws
-            if (ws) {
-                const msg = JSON.stringify({ subscribe: { dataset_uuid: dataset_uuid } })
-                this._requestLogger.debug('ws send: %s', msg)
-                ws.send(msg)
-            }
+            this.sendIfOpen({ subscribe: { dataset_uuid: dataset_uuid } })
         }
         if (event_handlers.find(h => h === eventHandler) !== eventHandler) {
             this._logger.debug('addDatasetEventHandler event_handlers=%s', event_handlers)
@@ -1090,13 +1255,9 @@ export class DataEndpoint extends Endpoint<DataEndpoint> {
             return
         }
         event_handlers = event_handlers.filter(h => h !== eventHandler)
+        this._dataset_uuid_to_event_handlers.set(dataset_uuid, event_handlers)
         if (event_handlers.length == 0) {
-            const ws = this._ws
-            if (ws) {
-                const msg = JSON.stringify({ unsubscribe: { dataset_uuid: dataset_uuid } })
-                this._requestLogger.debug('ws send: %s', msg)
-                ws.send(msg)
-            }
+            this.sendIfOpen({ unsubscribe: { dataset_uuid: dataset_uuid } })
             this._dataset_uuid_to_event_handlers.delete(dataset_uuid)
         }
     }
@@ -1106,13 +1267,21 @@ export class DataEndpoint extends Endpoint<DataEndpoint> {
         if (event_handlers === undefined) {
             return
         }
+        this.sendIfOpen({ unsubscribe: { dataset_uuid: dataset_uuid } })
+        this._dataset_uuid_to_event_handlers.delete(dataset_uuid)
+    }
+
+    /**
+     * Sends a (un)subscribe message only on an open socket: `send()` throws while it is connecting, and the socket
+     * subscribes every registered dataset once it opens.
+     */
+    private sendIfOpen(message: object): void {
         const ws = this._ws
-        if (ws) {
-            const msg = JSON.stringify({ unsubscribe: { dataset_uuid: dataset_uuid } })
+        if (ws && ws.readyState === WS_OPEN) {
+            const msg = JSON.stringify(message)
             this._requestLogger.debug('ws send: %s', msg)
             ws.send(msg)
         }
-        this._dataset_uuid_to_event_handlers.delete(dataset_uuid)
     }
 
     public async startWorkflow(account_uuid: string, template_name: string, workflow: CreateWorkflow): Promise<Workflow> {
@@ -1225,6 +1394,15 @@ export class DataEndpoint extends Endpoint<DataEndpoint> {
             case ChangeType.workflow_task_failed:
                 this._logger.debug('dispatchChangeEvent account_event_handlers=%s', this._account_event_handlers)
                 for (let handler of this._account_event_handlers) {
+                    await handler(change_event)
+                }
+                break
+            // account and dataset event type
+            case ChangeType.auto_annotate_job_modified:
+                for (let handler of [...this._account_event_handlers]) {
+                    await handler(change_event)
+                }
+                for (let handler of [...(this._dataset_uuid_to_event_handlers.get(change_event.dataset_uuid) ?? [])]) {
                     await handler(change_event)
                 }
                 break
@@ -1409,4 +1587,12 @@ export class DataEndpoint extends Endpoint<DataEndpoint> {
             method: 'GET',
         })
     }
+}
+
+function pageParams(options: { status?: string; limit?: number; offset?: number }): URLSearchParams {
+    const params = new URLSearchParams()
+    if (options.status != null) params.set('status', options.status)
+    if (options.limit != null) params.set('limit', String(options.limit))
+    if (options.offset != null) params.set('offset', String(options.offset))
+    return params
 }
