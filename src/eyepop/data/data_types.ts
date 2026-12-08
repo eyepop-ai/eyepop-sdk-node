@@ -406,6 +406,7 @@ export enum ChangeType {
     workflow_task_started = 'workflow_task_started',
     workflow_task_succeeded = 'workflow_task_succeeded',
     workflow_task_failed = 'workflow_task_failed',
+    auto_annotate_job_modified = 'auto_annotate_job_modified',
 }
 
 
@@ -418,6 +419,7 @@ export interface ChangeEvent {
     mdl_uuid?: string
     message?: string
     workflow_task_name?: string
+    auto_annotate_job_uuid?: string
 }
 
 export type OnChangeEvent = (event: ChangeEvent) => Promise<void>
@@ -772,4 +774,150 @@ export interface VlmAbilityGroup {
 export interface AliasResolution {
     alias: string
     model_uuid: string | null
+}
+export enum AutoAnnotateJobStatus {
+    queued = 'queued',
+    running = 'running',
+    stopping = 'stopping',
+    completed = 'completed',
+    stopped = 'stopped',
+    failed = 'failed',
+}
+
+/** The statuses a job ends in; `resumeAutoAnnotateJob` restarts a `stopped` one. */
+export const TERMINAL_AUTO_ANNOTATE_JOB_STATUSES: readonly AutoAnnotateJobStatus[] = [
+    AutoAnnotateJobStatus.completed,
+    AutoAnnotateJobStatus.stopped,
+    AutoAnnotateJobStatus.failed,
+]
+
+export enum AutoAnnotateJobStopReason {
+    user_requested = 'user_requested',
+    budget_exhausted = 'budget_exhausted',
+    credentials_expired = 'credentials_expired',
+    annotator_unavailable = 'annotator_unavailable',
+    failure_threshold = 'failure_threshold',
+    dataset_deleted = 'dataset_deleted',
+    internal_error = 'internal_error',
+}
+
+export enum AutoAnnotateJobItemStatus {
+    pending = 'pending',
+    in_flight = 'in_flight',
+    succeeded = 'succeeded',
+    failed = 'failed',
+    skipped = 'skipped',
+}
+
+export enum AutoAnnotateJobSortField {
+    review_priority = 'review_priority',
+    created_at = 'created_at',
+    captured_at = 'captured_at',
+}
+
+/** Which of the dataset version's accepted assets a job annotates; every given condition must hold. */
+export interface AutoAnnotateJobFilter {
+    asset_uuids?: string[]
+    partitions?: string[]
+    tags?: string[]
+    stream_id?: string
+    source_id?: string
+    /** Inclusive lower bound. */
+    captured_at_from_ns?: number
+    /** Exclusive upper bound. */
+    captured_at_to_ns?: number
+    /** Skip assets that already have an auto annotation from the same annotator and parameters; default true. */
+    skip_annotated?: boolean
+    exclude_ground_truth?: boolean
+    exclude_user_reviewed?: boolean
+}
+
+/** The order a job processes its assets in; ties go by the assets' creation order. */
+export interface AutoAnnotateJobSort {
+    field?: AutoAnnotateJobSortField
+    order?: 'asc' | 'desc'
+}
+
+/** An auto-annotate job: `source_model_uuid` is required for `ep_model` and allowed for nothing else. */
+export interface AutoAnnotateJobCreate {
+    auto_annotate: AutoAnnotate
+    auto_annotate_params?: AutoAnnotateParams
+    source_model_uuid?: string
+    filter?: AutoAnnotateJobFilter
+    sort?: AutoAnnotateJobSort
+    max_assets?: number
+    max_milli_compute_units?: number
+}
+
+export interface AutoAnnotateJob {
+    uuid: string
+    dataset_uuid: string
+    /** The version the job writes to: it moves to the new modifiable version when its version is frozen. */
+    dataset_version: number
+    initial_dataset_version: number
+    auto_annotate: AutoAnnotate
+    auto_annotate_params: AutoAnnotateParams | null
+    source_model_uuid: string | null
+    /**
+     * The `source` of the annotations the job writes: pass it in `include_sources` to `getAsset` or `listAssets`
+     * with `include_annotations` to get them.
+     */
+    annotation_source: string
+    filter: AutoAnnotateJobFilter
+    sort: AutoAnnotateJobSort
+    max_assets: number
+    max_milli_compute_units: number | null
+    status: AutoAnnotateJobStatus
+    stop_reason: AutoAnnotateJobStopReason | null
+    last_error: string | null
+    total_assets: number
+    succeeded_assets: number
+    failed_assets: number
+    skipped_assets: number
+    pending_assets: number
+    consumed_milli_compute_units: number
+    created_at: string
+    updated_at: string
+    started_at: string | null
+    finished_at: string | null
+    heartbeat_at: string | null
+}
+
+export interface AutoAnnotateJobItem {
+    ordinal: number
+    asset_uuid: string
+    status: AutoAnnotateJobItemStatus
+    attempts: number
+    milli_compute_units: number
+    error: string | null
+    updated_at: string | null
+}
+
+/** One page of a paginated list: `total` counts every match, `offset` is where this page starts. */
+export interface Page<T> {
+    items: T[]
+    total: number
+    limit: number | null
+    offset: number
+}
+
+export interface ListAutoAnnotateJobsOptions {
+    status?: AutoAnnotateJobStatus
+    limit?: number
+    offset?: number
+    sort?: 'created_at' | 'updated_at'
+    order?: 'asc' | 'desc'
+}
+
+export interface ListAutoAnnotateJobItemsOptions {
+    status?: AutoAnnotateJobItemStatus
+    limit?: number
+    offset?: number
+}
+
+export interface WaitForAutoAnnotateJobOptions {
+    /** Reject with a `TimeoutError` after this many milliseconds; default: wait as long as it takes. */
+    timeoutMs?: number
+    /** Fetch the job at least this often, in case a change event was lost; default 30 s. */
+    pollIntervalMs?: number
 }
