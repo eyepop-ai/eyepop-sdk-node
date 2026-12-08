@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- **The auto-annotate job docs name the model alias as the API takes it**: `eyepop.person:latest`, not `eyepop/person:latest`, which the Dataset API refuses with `422`.
+
 ## [4.7.0] - 2026-12-08
 
 ### Added
