@@ -316,7 +316,7 @@ import { AutoAnnotateJobItemStatus, DataApiError, EyePop } from '@eyepop.ai/eyep
 
 const endpoint = await EyePop.dataEndpoint().connect()
 let job = await endpoint.createAutoAnnotateJob('your-dataset-uuid', {
-    auto_annotate: 'eyepop/person:latest',
+    auto_annotate: 'eyepop.person:latest',
     filter: { partitions: ['train'] },
     max_assets: 100,
     max_milli_compute_units: 500,
