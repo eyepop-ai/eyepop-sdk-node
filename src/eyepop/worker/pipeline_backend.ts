@@ -83,6 +83,30 @@ export class PipelineCommandError extends Error {
     }
 }
 
+/**
+ * Whether a stream upload is live, and whether the pipeline paces it to its own timestamps (AIW-201): only a live
+ * upload that says `paced` is, or the deprecated `realTime: false`. Refuses `paced` or `realTime` true without
+ * `live: true`, and `paced` and `realTime` set to the same value, which contradict each other, in either mode.
+ * @internal
+ */
+export function livePacing(source: StreamSource): { live: boolean; paced: boolean } {
+    const live = source.live === true
+    if (source.paced === true && !live) {
+        throw new PipelineCommandError('invalid_request', 'paced needs live: true: only a live upload is paced to its timestamps')
+    }
+    if (source.realTime === true && !live) {
+        throw new PipelineCommandError('invalid_request', 'realTime needs live: true: only a live upload is sent as it is captured')
+    }
+    if (source.paced !== undefined && source.paced === source.realTime) {
+        // realTime is the opposite of paced, so the same value for both contradicts itself
+        throw new PipelineCommandError('invalid_request', `paced: ${source.paced} and realTime: ${source.realTime} contradict each other: realTime: true is unpaced, realTime: false is paced`)
+    }
+    if (!live) {
+        return { live, paced: false }
+    }
+    return { live, paced: source.paced ?? source.realTime === false }
+}
+
 /** A source ended with reason `error` or `preempted` rather than at its end of stream. */
 export class PipelineSourceError extends Error {
     readonly sourceId: string
@@ -163,7 +187,7 @@ class Credit {
     /**
      * Settles once the server sent the upload's `send`, before a byte of it is read; throws `UploadEnded` if the
      * source ended first. A source the pipeline API refuses never gets one, so the caller's stream is neither read
-     * nor cancelled and can go again (the realTime fallback).
+     * nor cancelled and can go again (the realTime and paced fallbacks).
      */
     async sent(): Promise<void> {
         while (!this.sending && !this._ended) {
@@ -201,6 +225,8 @@ class OpenSource {
     endedBefore = 0
     // Whether its setSource said realTime.
     realTime = false
+    // Whether its setSource said paced.
+    paced = false
     // How many of its job's media its upload opened, in member order.
     opened = 0
 
@@ -331,8 +357,10 @@ export class PipelineJob implements ResultStream {
         readonly mediaStream: MediaStream | undefined = undefined,
         // How the pipeline reads an upload; only an upload takes it.
         readonly videoMode: VideoMode | undefined = undefined,
-        // A live upload sent as it is captured (eyepop-pipeline#480).
+        // A live upload sent as it is captured (eyepop-pipeline#480): one that is not paced.
         readonly realTime: boolean = false,
+        // A live upload the pipeline paces to its timestamps (AIW-201). Never with realTime.
+        readonly paced: boolean = false,
     ) {}
 
     get cancelled(): boolean {
@@ -389,11 +417,18 @@ export class PipelineJob implements ResultStream {
         }
     }
 
-    /** The setSource; `realTime` false leaves the member out, for a pipeline API that refused it before. */
-    command(id: string, realTime = true): Message {
+    /**
+     * The setSource. A live upload says `paced` when it is paced and `realTime` when it is not, since a pipeline API
+     * from before AIW-201 paces a live upload that does not say `realTime`; never both. `realTime` or `paced` false
+     * leaves that member out, for a pipeline API that refused it before.
+     */
+    command(id: string, realTime = true, paced = true): Message {
         const command: Message = { type: 'setSource', id, ...this.source }
         if (this.realTime && realTime) {
             command['realTime'] = true
+        }
+        if (this.paced && paced) {
+            command['paced'] = true
         }
         if (this.params.componentParams !== undefined) {
             command['params'] = this.params.componentParams
@@ -492,6 +527,9 @@ export class PipelineBackend implements WorkerBackend {
     // Set once the pipeline API refused realTime as a member it does not know: it predates
     // eyepop-pipeline#480, and live uploads go without it from then on.
     private _noRealTime = false
+    // Set once the pipeline API refused paced as a member it does not know: it predates eyepop-pipeline#507 and
+    // paces every live upload that does not say realTime, so paced ones go without it from then on.
+    private _noPaced = false
 
     constructor(private readonly ctx: WorkerContext) {
         this._currentPop = ctx.options.pop ?? null
@@ -953,14 +991,10 @@ export class PipelineBackend implements WorkerBackend {
             return new PipelineJob({ upload: { contentType: media.contentType } }, [media], false, params, undefined, (source as FileSource).videoMode)
         } else if ((source as StreamSource).stream !== undefined) {
             const stream = source as StreamSource
-            if (stream.realTime === true && stream.live !== true) {
-                // As the pipeline API answers it: realTime is taken on a live upload only.
-                throw new PipelineCommandError('invalid_request', 'realTime needs live: true: only a live upload is sent as it is captured')
-            }
-            const live = stream.live === true
+            const { live, paced } = livePacing(stream)
             const media = bodyMedia(stream.stream, stream.mimeType, stream.size ?? knownSize(stream.stream))
             const upload: Message = { upload: { contentType: media.contentType }, ...(live ? { live: true } : {}) }
-            return new PipelineJob(upload, [media], live, params, undefined, stream.videoMode, live && stream.realTime === true)
+            return new PipelineJob(upload, [media], live, params, undefined, stream.videoMode, live && !paced, paced)
         } else if ((source as PathSource).path !== undefined) {
             const media = await this.pathMedia(source as PathSource)
             return new PipelineJob({ upload: { contentType: media.contentType } }, [media], false, params, undefined, (source as PathSource).videoMode)
@@ -1015,7 +1049,7 @@ export class PipelineBackend implements WorkerBackend {
             await this.attempts(job, read)
         } finally {
             // No attempt follows: a stream of the caller's that none opened is cancelled unread, as one being read
-            // is when its upload ends. Until then it is kept for the next attempt (overloaded, realTime).
+            // is when its upload ends. Until then it is kept for the next attempt (overloaded, realTime, paced).
             cancelUnread(job.media.slice(read.opened))
         }
     }
@@ -1046,10 +1080,13 @@ export class PipelineBackend implements WorkerBackend {
                     }
                 })
             } catch (error) {
-                if (!(source.realTime && refusesRealTime(error))) {
+                if (source.realTime && refusesMember(error, 'realTime')) {
+                    refused = 'realTime'
+                } else if (source.paced && refusesMember(error, 'paced')) {
+                    refused = 'paced'
+                } else {
                     throw error
                 }
-                refused = 'realTime'
             } finally {
                 job.openSource = null
                 job.stopOnPipeline = null
@@ -1067,6 +1104,14 @@ export class PipelineBackend implements WorkerBackend {
                 if (!this._noRealTime) {
                     this._noRealTime = true
                     this.ctx.logger.warn('the pipeline API does not take realTime (it predates eyepop-worker 4.31.2): live uploads go without it and are paced to their timestamps')
+                }
+                continue
+            }
+            if (refused === 'paced') {
+                // It paces every live upload that does not say realTime, so the upload is paced all the same.
+                if (!this._noPaced) {
+                    this._noPaced = true
+                    this.ctx.logger.warn('the pipeline API does not take paced (it predates eyepop-pipeline#507): paced live uploads go without it, and it paces them by itself')
                 }
                 continue
             }
@@ -1124,8 +1169,9 @@ export class PipelineBackend implements WorkerBackend {
                 socket.sendJson({ type: 'stopSource', id: source.id })
             }
         }
-        const command = job.command(source.id, !this._noRealTime)
+        const command = job.command(source.id, !this._noRealTime, !this._noPaced)
         source.realTime = command['realTime'] === true
+        source.paced = command['paced'] === true
         if (combined === null) {
             socket.sendJson(command)
         } else {
@@ -1345,9 +1391,9 @@ async function cancelBody(body: UploadBody): Promise<void> {
     }
 }
 
-/** A setSource a pipeline API older than realTime refused for the member, which it decodes strictly. */
-function refusesRealTime(error: unknown): boolean {
-    return error instanceof PipelineCommandError && error.error === 'invalid_request' && error.detail.includes('unknown field "realTime"')
+/** A setSource a pipeline API older than the member (realTime, paced) refused for it: it decodes strictly. */
+function refusesMember(error: unknown, member: string): boolean {
+    return error instanceof PipelineCommandError && error.error === 'invalid_request' && error.detail.includes(`unknown field "${member}"`)
 }
 
 /** The motion detection members a source's params set, as the setSource names them. */

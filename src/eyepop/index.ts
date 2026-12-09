@@ -10,7 +10,7 @@ import { WorkerSession, validatePop } from './worker/worker_types'
 import { DataSession } from './data/data_types'
 
 export { WorkerEndpoint } from './worker/worker_endpoint'
-export { DataEndpoint, EyePopDataWebSocketError } from './data/data_endpoint'
+export { AutoAnnotateJobTimeoutError, DataApiError, DataEndpoint, EyePopDataWebSocketError } from './data/data_endpoint'
 
 export {
     Session,

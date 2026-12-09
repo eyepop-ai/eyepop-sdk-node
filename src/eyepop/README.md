@@ -307,6 +307,38 @@ Rendering helpers are provided by [@eyepop.ai/eyepop-render-2d](https://www.npmj
 
 `EyePop.dataEndpoint()` provides preview support for dataset management and model optimization workflows. This API is experimental and subject to change.
 
+### Auto-annotate jobs
+
+An auto-annotate job annotates a dataset version's assets with a model alias (or `ep_model` with `source_model_uuid`), runs in the background and can be watched, stopped and resumed. Its assets are fixed when it is created: the accepted assets matching `filter`, in `sort` order, at most `max_assets`. It stops by itself once it has consumed `max_milli_compute_units`. When its version is frozen it carries on in the new modifiable version, and `dataset_version` says which one it writes to.
+
+```typescript
+import { AutoAnnotateJobItemStatus, DataApiError, EyePop } from '@eyepop.ai/eyepop'
+
+const endpoint = await EyePop.dataEndpoint().connect()
+let job = await endpoint.createAutoAnnotateJob('your-dataset-uuid', {
+    auto_annotate: 'eyepop.person:latest',
+    filter: { partitions: ['train'] },
+    max_assets: 100,
+    max_milli_compute_units: 500,
+})
+job = await endpoint.waitForAutoAnnotateJob(job.uuid, { timeoutMs: 60 * 60 * 1000 })
+console.log(job.status, job.stop_reason, job.succeeded_assets, job.consumed_milli_compute_units)
+
+const failed = await endpoint.listAutoAnnotateJobItems(job.uuid, { status: AutoAnnotateJobItemStatus.failed })
+for (const item of failed.items) console.log(item.asset_uuid, item.error)
+
+// The annotation the job wrote, even when another one is the asset's default
+const asset = await endpoint.getAsset('an-asset-uuid', undefined, job.dataset_version, true, undefined, [job.annotation_source])
+```
+
+- `listAutoAnnotateJobs(dataset_uuid, { status, limit, offset, sort, order })` and `listAutoAnnotateJobItems(job_uuid, { status, limit, offset })` resolve with a `Page` of `items`, `total`, `limit` and `offset`.
+- `stopAutoAnnotateJob` asks the job to stop; it ends `stopped` once its in-flight assets are done. `resumeAutoAnnotateJob` restarts a stopped job, and `deleteAutoAnnotateJob` deletes a finished job's record (its annotations stay).
+- `auto_annotate_job_modified` change events (with `auto_annotate_job_uuid`) reach account and dataset event handlers, and `waitForAutoAnnotateJob` reacts to them; it polls every `pollIntervalMs` (30 s) too, and rejects with `AutoAnnotateJobTimeoutError` after `timeoutMs`.
+- A data call answered with a non-2xx status throws `DataApiError` with `status`, `code` (e.g. `token_validity_too_short`, `job_token_refused`) and `detail`. A job needs a token valid for a while: the endpoint refreshes its token once and retries when the API answers `token_validity_too_short`, then throws. That 401 is no reason to log the user out.
+- `autoAnnotateDatasetVersion` is deprecated in favour of jobs.
+
+See [examples/data/auto_annotate_job.ts](../../examples/data/auto_annotate_job.ts).
+
 ## Composable Pops
 
 See [Composable Pops](composable-pops.md) for client-side Pop composition.
