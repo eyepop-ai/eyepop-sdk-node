@@ -3,6 +3,9 @@
 ## [Unreleased]
 
 ### Fixed
+- `listDatasetAutoAnnotates` percent-encodes `auto_annotate` and `source` in the query string. A source with a `+`, such as `<ability>+<pipeline version>`, reached the server as a space and never matched, so the list came back empty for a source that was registered.
+
+### Fixed
 - **The auto-annotate job docs name the model alias as the API takes it**: `eyepop.person:latest`, not `eyepop/person:latest`, which the Dataset API refuses with `422`.
 
 ## [4.7.0] - 2026-12-08
