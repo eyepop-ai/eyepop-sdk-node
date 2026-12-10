@@ -916,10 +916,11 @@ export class DataEndpoint extends Endpoint<DataEndpoint> {
     }
 
     async listDatasetAutoAnnotates(dataset_uuid: string, auto_annotate?: string, source?: string, dataset_version?: number): Promise<DatasetAutoAnnotate[]> {
-        const versionQuery = dataset_version ? `dataset_version=${dataset_version}&` : ''
-        const autoAnnotateQuery = auto_annotate ? `auto_annotate=${auto_annotate}&` : ''
-        const sourceQuery = source ? `source=${source}&` : ''
-        return this.request(`/datasets/${dataset_uuid}/auto_annotates?${versionQuery}&${autoAnnotateQuery}&${sourceQuery}`, {
+        const query = new URLSearchParams()
+        if (dataset_version) query.set('dataset_version', String(dataset_version))
+        if (auto_annotate) query.set('auto_annotate', auto_annotate)
+        if (source) query.set('source', source)
+        return this.request(`/datasets/${dataset_uuid}/auto_annotates?${query}`, {
             method: 'GET',
         })
     }
