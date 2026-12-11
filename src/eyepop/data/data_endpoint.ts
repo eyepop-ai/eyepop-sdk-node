@@ -908,7 +908,7 @@ export class DataEndpoint extends Endpoint<DataEndpoint> {
 
     async updateDatasetAutoAnnotate(update: DatasetAutoAnnotateUpdate, dataset_uuid: string, auto_annotate: string, source: string, dataset_version?: number): Promise<void> {
         const versionQuery = dataset_version ? `dataset_version=${dataset_version}&` : ''
-        return this.request(`/datasets/${dataset_uuid}/auto_annotates?auto_annotate=${auto_annotate}&source=${encodeURIComponent(source)}&${versionQuery}`, {
+        return this.request(`/datasets/${dataset_uuid}/auto_annotates?auto_annotate=${encodeURIComponent(auto_annotate)}&source=${encodeURIComponent(source)}&${versionQuery}`, {
             method: 'PATCH',
             body: JSON.stringify(update),
             headers: { 'Content-Type': 'application/json' },
@@ -927,13 +927,7 @@ export class DataEndpoint extends Endpoint<DataEndpoint> {
 
     // Asset methods
     async uploadAsset(dataset_uuid: string, dataset_version: number | undefined, blob: Blob, external_id: string | undefined = undefined): Promise<Asset> {
-        const versionQuery = dataset_version ? `&dataset_version=${dataset_version}` : ''
-        let post_path: string
-        if (external_id) {
-            post_path = `/assets?dataset_uuid=${dataset_uuid}${versionQuery}&external_id=${external_id}`
-        } else {
-            post_path = `/assets?dataset_uuid=${dataset_uuid}${versionQuery}`
-        }
+        const post_path = `/assets?${assetCreateQuery(dataset_uuid, dataset_version, external_id)}`
 
         return this.request(post_path, {
             method: 'POST',
@@ -945,13 +939,7 @@ export class DataEndpoint extends Endpoint<DataEndpoint> {
     }
 
     async importAsset(dataset_uuid: string, dataset_version: number | undefined, asset_import: AssetImport, external_id: string | undefined = undefined): Promise<Asset> {
-        const versionQuery = dataset_version ? `&dataset_version=${dataset_version}` : ''
-        let post_path: string
-        if (external_id) {
-            post_path = `/assets/imports?dataset_uuid=${dataset_uuid}${versionQuery}&external_id=${external_id}`
-        } else {
-            post_path = `/assets/imports?dataset_uuid=${dataset_uuid}${versionQuery}`
-        }
+        const post_path = `/assets/imports?${assetCreateQuery(dataset_uuid, dataset_version, external_id)}`
 
         return this.request(post_path, {
             method: 'POST',
@@ -1050,7 +1038,7 @@ export class DataEndpoint extends Endpoint<DataEndpoint> {
             throw new Error('Invalid status')
         }
         const thresholdQuery = approved_threshold ? `?approved_threshold=${approved_threshold}` : ''
-        return this.request(`/assets/${asset_uuid}/auto_annotations/${auto_annotate}/user_review/${user_review}${thresholdQuery}`, {
+        return this.request(`/assets/${asset_uuid}/auto_annotations/${encodeURIComponent(auto_annotate)}/user_review/${user_review}${thresholdQuery}`, {
             method: 'PATCH',
         })
     }
@@ -1067,7 +1055,7 @@ export class DataEndpoint extends Endpoint<DataEndpoint> {
     ): Promise<void> {
         const datasetQuery = dataset_uuid ? `dataset_uuid=${dataset_uuid}&` : ''
         const versionQuery = dataset_version ? `&dataset_version=${dataset_version}&` : ''
-        const autoAnnotateQuery = auto_annotate ? `&auto_annotate=${auto_annotate}&` : ''
+        const autoAnnotateQuery = auto_annotate ? `&auto_annotate=${encodeURIComponent(auto_annotate)}&` : ''
         const sourceQuery = source ? `&source=${encodeURIComponent(source)}&` : ''
         const userReviewQuery = user_review ? `&user_review=${user_review}&` : ''
         const approvedThresholdQuery = typeof approved_threshold !== 'undefined' ? `&approved_threshold=${approved_threshold}&` : ''
@@ -1089,7 +1077,7 @@ export class DataEndpoint extends Endpoint<DataEndpoint> {
     ): Promise<void> {
         const datasetQuery = dataset_uuid ? `dataset_uuid=${dataset_uuid}&` : ''
         const versionQuery = dataset_version ? `&dataset_version=${dataset_version}&` : ''
-        const autoAnnotateQuery = auto_annotate ? `&auto_annotate=${auto_annotate}&` : ''
+        const autoAnnotateQuery = auto_annotate ? `&auto_annotate=${encodeURIComponent(auto_annotate)}&` : ''
         const sourceQuery = source ? `&source=${encodeURIComponent(source)}&` : ''
         const userReviewQuery = user_review ? `&user_review=${user_review}&` : ''
         const approvedThresholdQuery = approved_threshold ? `&approved_threshold=${approved_threshold}&` : ''
@@ -1119,7 +1107,7 @@ export class DataEndpoint extends Endpoint<DataEndpoint> {
     }
 
     async previewAutoAnnotateAsset(asset_uuid: string, auto_annotate: string, auto_annotate_params?: AutoAnnotateParams): Promise<Annotation> {
-        return this.request(`/assets/${asset_uuid}/preview_auto_annotate?auto_annotate=${auto_annotate}`, {
+        return this.request(`/assets/${asset_uuid}/preview_auto_annotate?auto_annotate=${encodeURIComponent(auto_annotate)}`, {
             method: 'POST',
             body: auto_annotate_params ? JSON.stringify(auto_annotate_params) : null,
             headers: auto_annotate_params ? { 'Content-Type': 'application/json' } : {},
@@ -1588,6 +1576,13 @@ export class DataEndpoint extends Endpoint<DataEndpoint> {
             method: 'GET',
         })
     }
+}
+
+function assetCreateQuery(dataset_uuid: string, dataset_version: number | undefined, external_id: string | undefined): URLSearchParams {
+    const query = new URLSearchParams({ dataset_uuid })
+    if (dataset_version) query.set('dataset_version', String(dataset_version))
+    if (external_id) query.set('external_id', external_id)
+    return query
 }
 
 function pageParams(options: { status?: string; limit?: number; offset?: number }): URLSearchParams {
