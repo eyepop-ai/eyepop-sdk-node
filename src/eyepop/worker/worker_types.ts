@@ -116,7 +116,7 @@ export interface ResultStream extends AsyncIterable<Prediction> {
      */
     readonly milliComputeUnits?: number | undefined
     /**
-     * The recording's id, on a stream whose source records to the media cache (`mediaCacheSeconds`): an opaque
+     * The recording's id, on a stream whose source records to the media cache (`mediaCacheSeconds` or `dataset`): an opaque
      * string to pass back unchanged to the endpoint's `mediaRange`, `mediaFrame` and `mediaClip`. In pipeline mode
      * it comes with the source's start (`v1.`), on a worker session with the `recording` event that starts the
      * source's result stream (`v2.`, eyepop-instance spec 025). Undefined until then and for a source that does not

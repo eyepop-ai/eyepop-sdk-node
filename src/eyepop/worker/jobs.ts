@@ -31,11 +31,11 @@ function datasetMembers(params: ProcessParams): Record<string, unknown> {
 
 /**
  * A refusal of a source by its instance: a `PipelineCommandError` with the code for a dataset refusal
- * (`dataset_refused`, `dataset_unavailable`, `dataset_not_configured`), as pipeline mode throws it; else the
- * message it was before.
+ * (`dataset_refused`, `dataset_unavailable`, `dataset_not_configured`), and for `invalid_request` when the request
+ * carried `dataset`, as pipeline mode throws them; else the message it was before.
  */
-function sourceRefusal(prefix: string, status: number, text: string): Error | string {
-    const refusal = datasetRefusalOf(text)
+function sourceRefusal(prefix: string, status: number, text: string, withDataset: boolean): Error | string {
+    const refusal = datasetRefusalOf(text, withDataset)
     if (refusal !== null) {
         return new PipelineCommandError(refusal.code, refusal.message)
     }
@@ -149,7 +149,7 @@ export class AbstractJob implements ResultStream {
 
     /**
      * The recording's id, from the `recording` event that starts the result stream of a source that records to the
-     * media cache (`mediaCacheSeconds`); undefined until then and for a source that does not record.
+     * media cache (`mediaCacheSeconds` or `dataset`); undefined until then and for a source that does not record.
      */
     get mediaId(): string | undefined {
         return this._mediaId
@@ -222,7 +222,7 @@ export class AbstractJob implements ResultStream {
                                 break
                             }
                         } else if (!response.ok) {
-                            reject(sourceRefusal('upload error', response.status, await response.text()))
+                            reject(sourceRefusal('upload error', response.status, await response.text(), this._params.dataset !== undefined))
                             break
                         } else if (response.body) {
                             resolve(response.body)
@@ -426,7 +426,7 @@ export class UploadJob extends AbstractJob {
                 .then(async value => {
                     if (!value.ok) {
                         const text = await value.text().catch(() => '')
-                        const refusal = sourceRefusal('upload error', value.status, text)
+                        const refusal = sourceRefusal('upload error', value.status, text, this._params.dataset !== undefined)
                         this.failSide(refusal instanceof Error ? refusal : new Error(refusal))
                     } else if (value.status != 204) {
                         this._requestLogger.debug(`unexpected status ${value.status} for POST ${postUrl}`)

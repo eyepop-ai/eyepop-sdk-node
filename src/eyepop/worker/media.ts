@@ -1,8 +1,8 @@
 /**
  * Reads of a recording by its mediaId (eyepop-instance spec 025): its range, a frame and a clip, over REST.
  *
- * A worker session reads from its own instance, `GET {session base url}/media/{mediaId}/range|frame|clip`; pipeline
- * mode reads from the pipeline API, `GET {pipeline API url}/api/v1/media/{mediaId}/range|frame|clip`, under the
+ * A worker session reads from its own instance, `GET {session base url}/media/{mediaId}/range|frame|clip|dataset`;
+ * pipeline mode reads from the pipeline API, `GET {pipeline API url}/api/v1/media/{mediaId}/range|frame|clip|dataset`, under the
  * endpoint's token. Both take the same parameters and give the same answers; only the pipeline API prices a read.
  *
  * Timestamps are the nanosecond PTS a prediction carries in `timestamp`, counted from the start of the source's
@@ -135,7 +135,7 @@ export class PredictionFrameError extends Error {
 
 /** Where a backend's reads go, and with what credential. */
 export interface MediaRoute {
-    /** The url the reads append `/{mediaId}/range|frame|clip` to. */
+    /** The url the reads append `/{mediaId}/range|frame|clip|dataset` to. */
     mediaBaseUrl(): Promise<string>
     /** The headers that authorize a read; none locally. */
     mediaHeaders(): Promise<Record<string, string>>
@@ -303,7 +303,17 @@ export class MediaReads implements MediaReader {
      */
     public async datasetStatus(mediaId: string, options: { deadlineMs?: number | undefined; signal?: AbortSignal | undefined } = {}): Promise<DatasetRecordingStatus> {
         const response = await this.read(mediaId, 'dataset', new URLSearchParams(), { Accept: 'application/json' }, options)
-        const body = await response.json()
+        const text = await response.text()
+        let body: any
+        try {
+            body = JSON.parse(text)
+        } catch (cause) {
+            // a proxy's page, say: the status is unknown, which is a failed read, not a parse error
+            throw new MediaReadError(response.status, { message: `the dataset status is not JSON: ${text.slice(0, 200)}` }, undefined, cause)
+        }
+        if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+            throw new MediaReadError(response.status, { message: `the dataset status is not a JSON object: ${text.slice(0, 200)}` })
+        }
         // the server always sends drops, empty or not; an older or odd answer still reads as no drops
         return { ...body, drops: body?.['drops'] ?? {} } as DatasetRecordingStatus
     }
@@ -374,7 +384,7 @@ export class MediaReads implements MediaReader {
  */
 export async function predictionFrame(reader: MediaReader, mediaId: string | undefined, prediction: Prediction, object?: PredictedObject, options: MediaFrameOptions = {}): Promise<Uint8Array> {
     if (mediaId === undefined) {
-        throw new PredictionFrameError('no_media_id', 'this job has no mediaId: it records only with mediaCacheSeconds, and only once its source started (its recording event or start)')
+        throw new PredictionFrameError('no_media_id', 'this job has no mediaId: it records only with mediaCacheSeconds or dataset, and only once its source started (its recording event or start)')
     }
     const timestamp = prediction.timestamp
     if (timestamp === undefined || timestamp === null) {

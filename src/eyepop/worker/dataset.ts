@@ -14,13 +14,13 @@ export interface DatasetRecording {
     /** The dataset's uuid, with or without hyphens. */
     uuid: string
     /** Upload every prediction made on the source as an annotation of its assets. The server's default is `true`. */
-    annotate?: boolean | undefined
+    annotate?: boolean | null | undefined
     /**
      * The pop's name in the annotations' label, `pop:<popName>`: a letter or digit followed by letters, digits, `.`,
      * `_`, `+` and `-`, at most 128 bytes. Without it the label is a short hash of the pop, so the recordings of one
      * pop share a label.
      */
-    popName?: string | undefined
+    popName?: string | null | undefined
 }
 
 /** The least `mediaCacheSeconds` a source with `dataset` may ask for; without one it records for 3600 s. */
@@ -32,7 +32,9 @@ export const DATASET_MAX_POP_NAME_BYTES = 128
 const POP_NAME = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/
 // The forms of a uuid the pipeline API parses: hyphenated, bare hex, braced or as a urn.
 const HYPHENATED = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
-const UUID = new RegExp(`^(?:${HYPHENATED}|urn:uuid:${HYPHENATED}|\\{${HYPHENATED}\\}|[0-9a-fA-F]{32})$`)
+// Go's uuid.Parse takes the urn prefix in any case, and of the 38-character form checks only the uuid between its
+// first and last character, which are braces in practice.
+const UUID = new RegExp(`^(?:${HYPHENATED}|[uU][rR][nN]:[uU][uU][iI][dD]:${HYPHENATED}|.${HYPHENATED}.|[0-9a-fA-F]{32})$`)
 
 /** Whose token uploads a dataset recording: the caller's (stored encrypted), or the uploader's own key on premise. */
 export type DatasetCredential = 'caller' | 'uploader'
@@ -69,7 +71,10 @@ export interface DatasetRecordingStatus {
      * 15 minutes old lost its pipeline API, and the uploader counts it as ended.
      */
     readonly lastSeenAt: string
-    /** The media timestamp, in nanoseconds, up to which predictions are written; `null` before any are. */
+    /**
+     * The media timestamp, in nanoseconds, up to which predictions are written; `null` before any are. A number holds
+     * it exactly up to 2^53 ns, about 104 days of media; past that it is rounded, as the JSON is parsed.
+     */
     readonly coveredNs: number | null
     /** Stretches whose predictions were lost before they were written; their chunks upload without them. */
     readonly lostFlushes: number
@@ -104,18 +109,20 @@ export function datasetProblem(dataset: DatasetRecording, mediaCacheSeconds: num
     if (dataset === null || typeof dataset !== 'object' || Array.isArray(dataset)) {
         return 'dataset must be an object with a uuid'
     }
-    for (const member of Object.keys(dataset)) {
-        if (member !== 'uuid' && member !== 'annotate' && member !== 'popName') {
+    for (const [member, value] of Object.entries(dataset)) {
+        // a member whose value is undefined never reaches the server, as JSON.stringify drops it
+        if (value !== undefined && member !== 'uuid' && member !== 'annotate' && member !== 'popName') {
             return `dataset has a member ${JSON.stringify(member)}; it takes uuid, annotate and popName`
         }
     }
     if (typeof dataset.uuid !== 'string' || !UUID.test(dataset.uuid)) {
         return `dataset.uuid ${JSON.stringify(dataset.uuid)} is not a uuid`
     }
-    if (dataset.annotate !== undefined && typeof dataset.annotate !== 'boolean') {
+    // null is unset, as the server decodes it
+    if (dataset.annotate !== undefined && dataset.annotate !== null && typeof dataset.annotate !== 'boolean') {
         return 'dataset.annotate must be true or false'
     }
-    if (dataset.popName !== undefined) {
+    if (dataset.popName !== undefined && dataset.popName !== null) {
         if (typeof dataset.popName !== 'string') {
             return 'dataset.popName must be a string'
         }
@@ -144,9 +151,10 @@ const DATASET_REFUSALS = new Set(['dataset_refused', 'dataset_unavailable', 'dat
 
 /**
  * The dataset refusal in an error body of an instance's source route, `{error, reason, message}`, or `null`: its
- * code, from `reason` or else `error`, and its message.
+ * code, from `reason` or else `error`, and its message. `withInvalidRequest`, for a request that carried `dataset`,
+ * also takes `invalid_request`, as pipeline mode answers it.
  */
-export function datasetRefusalOf(text: string): { code: string; message: string } | null {
+export function datasetRefusalOf(text: string, withInvalidRequest: boolean = false): { code: string; message: string } | null {
     let body: unknown
     try {
         body = JSON.parse(text)
@@ -157,7 +165,8 @@ export function datasetRefusalOf(text: string): { code: string; message: string 
         return null
     }
     const fields = body as Record<string, unknown>
-    const code = [fields['reason'], fields['error']].find(value => typeof value === 'string' && DATASET_REFUSALS.has(value)) as string | undefined
+    const known = (value: unknown) => typeof value === 'string' && (DATASET_REFUSALS.has(value) || (withInvalidRequest && value === 'invalid_request'))
+    const code = [fields['reason'], fields['error']].find(known) as string | undefined
     if (code === undefined) {
         return null
     }
@@ -168,7 +177,7 @@ export function datasetRefusalOf(text: string): { code: string; message: string 
 export function datasetMember(dataset: DatasetRecording): Record<string, unknown> {
     return {
         uuid: dataset.uuid,
-        ...(dataset.annotate !== undefined ? { annotate: dataset.annotate } : {}),
-        ...(dataset.popName !== undefined && dataset.popName !== '' ? { popName: dataset.popName } : {}),
+        ...(dataset.annotate !== undefined && dataset.annotate !== null ? { annotate: dataset.annotate } : {}),
+        ...(typeof dataset.popName === 'string' && dataset.popName !== '' ? { popName: dataset.popName } : {}),
     }
 }

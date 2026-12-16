@@ -1,4 +1,5 @@
-import { EyePop, MediaReadError, PipelineCommandError, Prediction, ResultStream, WorkerEndpoint } from '../../../src/eyepop'
+import { EyePop, MediaReadError, PipelineCommandError, Prediction, ResultStream, VideoMode, WorkerEndpoint } from '../../../src/eyepop'
+import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, test } from '@jest/globals'
 import { MockServer } from 'jest-mock-server'
 import { pino } from 'pino'
@@ -153,6 +154,37 @@ describe('dataset recording in pipeline mode (AIW-236)', () => {
         expect(error.reason).toBe('dataset_unavailable')
         expect(fake.mediaRequests).toHaveLength(3)
     })
+
+    test('null and undefined members are unset, as the server decodes them, and a urn in any case is a uuid', async () => {
+        const dataset = { uuid: `URN:UUID:1c3e5a7b-0000-4000-8000-00000000abcd`, annotate: null, popName: null, extra: undefined } as any
+        await all(await ep.process({ source: { url: 'https://videos.example/a.mp4' }, dataset }))
+        const [command] = sources(only()) as [Record<string, any>]
+        expect(command['dataset']).toEqual({ uuid: 'URN:UUID:1c3e5a7b-0000-4000-8000-00000000abcd' })
+    })
+
+    test('a status that is not a JSON object is a MediaReadError, not a SyntaxError', async () => {
+        fake.mediaAnswers.push({ status: 200, headers: { 'Content-Type': 'text/html' }, body: '<html>proxy</html>' })
+        const html = await rejection(ep.datasetStatus('v1.abc'), MediaReadError)
+        expect(html.status).toBe(200)
+        expect(html.serverMessage).toContain('not JSON')
+        fake.mediaAnswers.push({ status: 200, headers: { 'Content-Type': 'application/json' }, body: '[]' })
+        expect((await rejection(ep.datasetStatus('v1.abc'), MediaReadError)).serverMessage).toContain('not a JSON object')
+    })
+
+    test('a 401 on the status authenticates again once', async () => {
+        fake.mediaAnswers.push({ status: 401 })
+        expect((await ep.datasetStatus('v1.abc')).mediaId).toBe('v1.abc')
+        expect(fake.mediaRequests.map(r => r.authorization)).toEqual(['Bearer minted-1', 'Bearer minted-2'])
+    })
+
+    test('a 503 overloaded past deadlineMs throws MediaReadError with the Retry-After', async () => {
+        fake.mediaAnswers.push({ status: 503, headers: { 'Retry-After': '2', 'Content-Type': 'application/json' }, body: JSON.stringify({ error: 'overloaded', message: 'max-reads' }) })
+        const error = await rejection(ep.datasetStatus('v1.abc', { deadlineMs: 500 }), MediaReadError)
+        expect(error.status).toBe(503)
+        expect(error.error).toBe('overloaded')
+        expect(error.retryAfterMs).toBe(2000)
+        expect(fake.mediaRequests).toHaveLength(1)
+    })
 })
 
 describe('dataset recording on a worker session (AIW-236, AIW-229)', () => {
@@ -260,5 +292,94 @@ describe('dataset recording on a worker session (AIW-236, AIW-229)', () => {
         const status = await endpoint.datasetStatus('v2.recorded')
         expect(status).toEqual({ ...datasetStatusOf('v2.recorded'), credential: 'uploader' })
         expect(reads).toEqual([{ path: '/worker/media/v2.recorded/dataset', authorization: `Bearer ${token}` }])
+    })
+
+    function refusingSource(status: number, contentType: string, body: string): void {
+        server.patch(`/worker/pipelines/${pipelineId}/source`).mockImplementation(ctx => {
+            ctx.status = status
+            ctx.response.headers['content-type'] = contentType
+            ctx.body = body
+        })
+    }
+
+    test.each([
+        ['an HTML page', 502, 'text/html', '<html>bad gateway</html>'],
+        ['a JSON array', 422, 'application/json', '["dataset_refused"]'],
+        ['another code', 400, 'application/json', JSON.stringify({ error: 'bad request', reason: 'invalid_roi', message: 'no' })],
+    ])('a refusal with %s keeps the string rejection it was before', async (_kind, status, contentType, body) => {
+        refusingSource(status, contentType, body)
+        const job = await endpoint.process({ source: { url: 'rtsp://camera.example/1' }, dataset: { uuid: DATASET } })
+        let thrown: unknown = undefined
+        try {
+            await all(job)
+        } catch (error) {
+            thrown = error
+        }
+        expect(thrown).toBe(`upload error ${status}: ${body}`)
+    })
+
+    test('a refusal with only error carries that code', async () => {
+        refusingSource(422, 'application/json', JSON.stringify({ error: 'dataset_refused', message: 'no upload access' }))
+        const job = await endpoint.process({ source: { url: 'rtsp://camera.example/1' }, dataset: { uuid: DATASET } })
+        const error = await rejection(all(job), PipelineCommandError)
+        expect(error.error).toBe('dataset_refused')
+        expect(error.detail).toBe('no upload access')
+    })
+
+    test('invalid_request is a PipelineCommandError for a source with dataset, and a string for one without', async () => {
+        const body = JSON.stringify({ error: 'invalid_request', message: 'dataset.uuid is not a uuid' })
+        refusingSource(400, 'application/json', body)
+        const error = await rejection(all(await endpoint.process({ source: { url: 'rtsp://camera.example/1' }, dataset: { uuid: DATASET } })), PipelineCommandError)
+        expect(error.error).toBe('invalid_request')
+        expect(error.detail).toBe('dataset.uuid is not a uuid')
+        let thrown: unknown = undefined
+        try {
+            await all(await endpoint.process({ source: { url: 'rtsp://camera.example/2' } }))
+        } catch (e) {
+            thrown = e
+        }
+        expect(thrown).toBe(`upload error 400: ${body}`)
+    })
+
+    test('a media stream source sends dataset in its body', async () => {
+        const bodies: Array<Record<string, any>> = []
+        recordingSource(bodies)
+        // the WHIP ingress fails after the source went out, which ends the job; only its source body is checked
+        server.get(`/worker/pipelines/${pipelineId}/liveIngress/whip/:ingress`).mockImplementation(async ctx => {
+            await new Promise(resolve => setTimeout(resolve, 200))
+            ctx.status = 500
+        })
+        const job = await endpoint.process({ source: { mediaStream: {} as MediaStream }, dataset: { uuid: DATASET, popName: 'camera' } })
+        await all(job).catch(() => undefined)
+        expect(bodies).toHaveLength(1)
+        expect(bodies[0]?.['sourceType']).toBe('WHIP')
+        expect(bodies[0]?.['dataset']).toEqual({ uuid: DATASET, popName: 'camera' })
+    })
+
+    test("a streamed upload's dataset refusal fails its job with the code", async () => {
+        const uploads: string[] = []
+        server.post(`/worker/pipelines/${pipelineId}/source`).mockImplementation(async ctx => {
+            uploads.push(Buffer.concat(await ctx.request.req.toArray()).toString('latin1'))
+            ctx.status = 422
+            ctx.response.headers['content-type'] = 'application/json'
+            ctx.body = JSON.stringify({ error: 'dataset refused', reason: 'dataset_refused', message: 'no upload access' })
+        })
+        let resultStream: PassThrough | undefined
+        server.post(`/worker/pipelines/${pipelineId}/prepareSource`).mockImplementation(ctx => {
+            resultStream = new PassThrough()
+            resultStream.write(JSON.stringify({ event: { type: 'prepared', source_id: uuidv4() } }) + '\n')
+            ctx.status = 200
+            ctx.response.headers['content-type'] = 'application/jsonl'
+            ctx.body = resultStream
+        })
+        try {
+            const job = await endpoint.process({ source: { stream: new Uint8Array([0, 0, 0, 24]), mimeType: 'video/mp4', videoMode: VideoMode.STREAM }, dataset: { uuid: DATASET } })
+            const error = await rejection(all(job), PipelineCommandError)
+            expect(error.error).toBe('dataset_refused')
+            expect(error.detail).toBe('no upload access')
+        } finally {
+            resultStream?.end()
+        }
+        expect(uploads[0]).toContain('name="dataset"')
     })
 })
