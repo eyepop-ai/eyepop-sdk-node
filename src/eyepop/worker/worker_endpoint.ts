@@ -2,13 +2,14 @@ import { Endpoint } from '../endpoint'
 import { Session } from '../types'
 import { LocalAuth, resolveAuth } from '../options'
 import { WorkerOptions } from '../worker/worker_options'
-import { ComponentParams, FileSource, PathSource, Pop, ProcessParams, ProcessRequest, ResultStream, Source, StreamSource, WorkerSession, validatePop, validateTargetResolution } from '../worker/worker_types'
+import { AssetUuidSource, ComponentParams, FileSource, PathSource, Pop, ProcessParams, ProcessRequest, ResultStream, Source, StreamSource, WorkerSession, validatePop, validateTargetResolution } from '../worker/worker_types'
 import { validateSourceOutputs } from './outputs'
+import { datasetProblem, DatasetRecordingStatus } from './dataset'
 import { RelayConfigurationError } from './relay'
 import { validateCamera } from '../camera'
 import { WorkerBackend, WorkerContext, WorkerWork } from './worker_backend'
 import { SessionBackend } from './session_backend'
-import { MAX_OPEN_SOURCES, PipelineBackend, PipelineConfigurationError } from './pipeline_backend'
+import { MAX_OPEN_SOURCES, PipelineBackend, PipelineCommandError, PipelineConfigurationError } from './pipeline_backend'
 import { MediaClip, MediaClipOptions, MediaFrameOptions, MediaRange, MediaReader, MediaReads, Nanoseconds } from './media'
 
 /**
@@ -142,7 +143,7 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
     public async process(param1: any, param2?: any): Promise<ResultStream> {
         if ((param1 as ProcessRequest).source !== undefined) {
             const request = param1 as ProcessRequest
-            this.validateProcessParams(request, isImageUpload(request.source))
+            this.validateProcessParams(request, isImageUpload(request.source), { group: false, asset: (request.source as AssetUuidSource).assetUuid !== undefined })
             return await this.submit({ kind: 'source', source: request.source, params: request })
         } else {
             return await this.submit({ kind: 'source', source: param1 as Source, params: { componentParams: param2 } })
@@ -150,14 +151,14 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
     }
 
     /**
-     * Reject a source's calibration, target resolution, outputs or events before any work is started for it.
-     * `still` is a source of still images, a group or an image upload.
+     * Reject a source's calibration, target resolution, outputs, events or dataset before any work is started for it.
+     * `still` is a source of still images, a group or an image upload; `group` a group, `asset` a Dataset API asset.
      *
      * Called by every entry point that takes ProcessParams, before the
      * concurrency limit is acquired, so a request that can never be sent
      * does not hold a slot.
      */
-    private validateProcessParams(params: ProcessParams, still: boolean): void {
+    private validateProcessParams(params: ProcessParams, still: boolean, source: { group: boolean; asset: boolean }): void {
         // the cloud delivers the outputs of pipeline mode and of a relayed pipeline
         validateSourceOutputs(params.outputs, params.events, { cloud: this.options().isPipelineMode === true || this.options().relay === true, still })
         if (params.camera !== undefined) {
@@ -166,13 +167,20 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
         if (params.targetResolution !== undefined) {
             validateTargetResolution(params.targetResolution)
         }
+        if (params.dataset !== undefined) {
+            const problem = datasetProblem(params.dataset, params.mediaCacheSeconds, source)
+            if (problem !== null) {
+                // as the servers answer it, in either mode
+                throw new PipelineCommandError('invalid_request', problem)
+            }
+        }
     }
 
     public async uploadGroup(paths: string[], params: ProcessParams = {}): Promise<ResultStream> {
         if (paths.length === 0) {
             throw new Error('upload group requires at least one path')
         }
-        this.validateProcessParams(params, true)
+        this.validateProcessParams(params, true, { group: true, asset: false })
         return await this.submit({ kind: 'uploadGroup', paths, params })
     }
 
@@ -183,7 +191,7 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
         if (mimeTypes !== undefined && mimeTypes.length !== streams.length) {
             throw new Error('mimeTypes must have the same length as streams')
         }
-        this.validateProcessParams(params, true)
+        this.validateProcessParams(params, true, { group: true, asset: false })
         return await this.submit({ kind: 'uploadStreamGroup', streams, mimeTypes, params })
     }
 
@@ -191,7 +199,7 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
         if (urls.length === 0) {
             throw new Error('load from group requires at least one url')
         }
-        this.validateProcessParams(params, true)
+        this.validateProcessParams(params, true, { group: true, asset: false })
         return await this.submit({ kind: 'loadFromGroup', urls, params })
     }
 
@@ -221,6 +229,19 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
      */
     public async mediaClip(mediaId: string, startNs: Nanoseconds, endNs: Nanoseconds, options?: MediaClipOptions): Promise<MediaClip> {
         return await this._media.mediaClip(mediaId, startNs, endNs, options)
+    }
+
+    /**
+     * How the dataset recording of a job with `dataset` is doing (AIW-236, spec 029): its chunks by state, its drops by
+     * reason, the assets it created and how far its predictions are written. `mediaId` is the job's. Pipeline mode
+     * reads `GET {pipeline API url}/api/v1/media/{mediaId}/dataset`, a worker session its instance's
+     * `GET {session base url}/media/{mediaId}/dataset`; both answer the same shape. Any refusal throws
+     * `MediaReadError`: `dataset_recording_not_found` (404) for a recording the caller's account does not hold, or one
+     * made without `dataset`; `dataset_not_configured` or `dataset_unavailable` (503). A 503 `overloaded` is asked
+     * again after its `Retry-After` until `deadlineMs`, 30000 by default.
+     */
+    public async datasetStatus(mediaId: string, options?: { deadlineMs?: number | undefined; signal?: AbortSignal | undefined }): Promise<DatasetRecordingStatus> {
+        return await this._media.datasetStatus(mediaId, options)
     }
 
     private async submit(work: WorkerWork): Promise<ResultStream> {

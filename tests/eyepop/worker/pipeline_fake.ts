@@ -235,10 +235,33 @@ export class FakePipelineApi {
             response.writeHead(200, { 'Content-Type': 'video/mp4', 'X-Start-Ns': String(start), 'X-End-Ns': String(end), 'X-Milli-Compute-Units': '42' })
             response.write(`clip:${start}`)
             response.end(`-${end}`)
+        } else if (kind === 'dataset') {
+            response.writeHead(200, { 'Content-Type': 'application/json' })
+            response.end(JSON.stringify(datasetStatusOf(decodeURIComponent(url.pathname.split('/')[4] ?? ''))))
         } else {
             response.writeHead(404, { 'Content-Type': 'application/json' })
             response.end(JSON.stringify({ error: 'not found', reason: 'stream_not_found', message: 'no such read' }))
         }
+    }
+}
+
+/** The status the fake answers for a dataset recording, as the pipeline API writes it (AIW-236, spec 029). */
+export function datasetStatusOf(mediaId: string): Record<string, unknown> {
+    return {
+        mediaId,
+        datasetUuid: '06b22d203f8f776b80006951157417ea',
+        annotate: true,
+        popName: 'people',
+        credential: 'caller',
+        startedAt: '2026-12-15T10:00:00Z',
+        endedAt: null,
+        lastSeenAt: '2026-12-15T10:03:00Z',
+        coveredNs: 42000000000,
+        lostFlushes: 0,
+        chunks: { pending: 2, done: 5, dropped: 3 },
+        drops: { media_expired: 2, dataset_refused: 1 },
+        assets: 5,
+        bytesUploaded: 5242880,
     }
 }
 
@@ -497,7 +520,8 @@ class Run {
             return
         }
         // a source that records to the media cache gets a mediaId on its start, as the pipeline API gives it (spec 024)
-        const records = typeof command['mediaCacheSeconds'] === 'number' && command['mediaCacheSeconds'] > 0
+        // and so does a dataset source, which records for 3600 s without one, unless it is a Dataset API asset (AIW-236)
+        const records = (typeof command['mediaCacheSeconds'] === 'number' && command['mediaCacheSeconds'] > 0) || (command['dataset'] !== undefined && command['assetUuid'] === undefined)
         this.send({ type: 'start', id, ...(records ? { mediaId: `v1.media-of-${id}` } : {}) })
         for (const warning of this._fake.warnings) {
             this.send({ type: 'warning', id, ...warning })

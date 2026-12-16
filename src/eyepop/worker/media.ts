@@ -12,6 +12,7 @@
 import { Logger } from 'pino'
 import { HttpClient } from '../options'
 import { PredictedObject, Prediction } from '../types'
+import type { DatasetRecordingStatus } from './dataset'
 
 /** A nanosecond timestamp: a safe integer, or a bigint for one past 2^53. */
 export type Nanoseconds = number | bigint
@@ -297,12 +298,23 @@ export class MediaReads implements MediaReader {
     }
 
     /**
+     * How a dataset recording is doing (AIW-236, spec 029), from `GET {base}/{mediaId}/dataset`: the pipeline API's, or
+     * a worker session's instance's. Asks again after a 503 overloaded's Retry-After until `deadlineMs`.
+     */
+    public async datasetStatus(mediaId: string, options: { deadlineMs?: number | undefined; signal?: AbortSignal | undefined } = {}): Promise<DatasetRecordingStatus> {
+        const response = await this.read(mediaId, 'dataset', new URLSearchParams(), { Accept: 'application/json' }, options)
+        const body = await response.json()
+        // the server always sends drops, empty or not; an older or odd answer still reads as no drops
+        return { ...body, drops: body?.['drops'] ?? {} } as DatasetRecordingStatus
+    }
+
+    /**
      * One read: authenticates again once after a 401, asks again after each 425's or overloaded 503's Retry-After
      * until the deadline, and throws MediaReadError for any other refusal. Not the endpoint's retry, which reconnects a session on a 404.
      */
     private async read(
         mediaId: string,
-        kind: 'range' | 'frame' | 'clip',
+        kind: 'range' | 'frame' | 'clip' | 'dataset',
         query: URLSearchParams,
         headers: Record<string, string>,
         options: MediaWaitOptions,
