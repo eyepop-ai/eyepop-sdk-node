@@ -207,10 +207,10 @@ const results = await endpoint.loadFromGroup(['https://example.com/a.jpg', 'http
 ```
 
 - Each image is an asset whose `external_id` is `<mediaId>/<i>`, `i` being its index in the group, with the tags `group_index:<i>` and `group_size:<n>`. A group of one image is a single image: one asset, `external_id` `<mediaId>`, no group tags.
-- The predictions go to the images by their lines. A line that carries a `group_index` is the prediction of that image. Where there is no `group_index`, a group of N images whose recording holds exactly N lines gets one line per image, in order. In every other case, such as a VLM answer for the whole group, every line goes to every image.
+- The predictions go to the images by their lines. A line that carries a `group_index` is the prediction of that image only. When any line carries one, a line without one goes to every image. When none does, a group of N images (N > 1) whose recording holds exactly N lines gets one line per image, in order; in every other case, such as a VLM answer for the whole group, every line goes to every image. The pipeline emits no `group_index` today, so the count rule decides.
 - `mediaCacheSeconds` and the 600 s minimum with `dataset` are as for a video.
-- It needs eyepop-worker v4.34.22 or later. An older server refuses `dataset` on a group itself, and the job is rejected with `PipelineCommandError` `invalid_request`.
-- A worker session sends `dataset` and `mediaCacheSeconds` for `loadFromGroup` in the instance's `GROUP` source. A multipart upload of a group (`uploadGroup`, `uploadStreamGroup`) goes up with `dataset` as a JSON part and `mediaCacheSeconds` in its query, but eyepop-instance does not carry them to the group yet: it answers a group upload with `dataset` with `invalid_request`, and takes no retention from the query. To record a group on a worker session, use `loadFromGroup`, or use pipeline mode, where every group call records.
+- Pipeline mode and `loadFromGroup` on a worker session need eyepop-worker v4.34.22 or later. An older server refuses `dataset` on a group itself, and the job is rejected with `PipelineCommandError` `invalid_request`.
+- `loadFromGroup` on a worker session sends `dataset`, `mediaCacheSeconds` and `mediaCacheReencode` in the instance's `GROUP` source. `uploadGroup` and `uploadStreamGroup` send `dataset` as a JSON part and `mediaCacheSeconds` in the query (`mediaCacheReencode` is not sent for an upload; the endpoint warns once). With `dataset` they need eyepop-worker 4.34.23 or later; an older instance answers `invalid_request`, a `PipelineCommandError`. `mediaCacheSeconds` alone is read by the instance for a group upload.
 
 ### Next steps
 

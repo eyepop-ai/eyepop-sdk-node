@@ -331,6 +331,7 @@ export class SessionBackend implements WorkerBackend {
     }
 
     private async uploadGroup(paths: string[], params: ProcessParams): Promise<ResultStream> {
+        this.warnUploadReencode(params)
         this.refuseUploadOutputs(params)
         await this.ensureTransientPipelineStarted()
         const client = this.ctx.client()
@@ -355,6 +356,7 @@ export class SessionBackend implements WorkerBackend {
     }
 
     private async uploadStreamGroup(streams: Array<ReadableStream<Uint8Array> | Blob | BufferSource>, mimeTypes: string[] | undefined, params: ProcessParams): Promise<ResultStream> {
+        this.warnUploadReencode(params)
         this.refuseUploadOutputs(params)
         await this.ensureTransientPipelineStarted()
         const client = this.ctx.client()

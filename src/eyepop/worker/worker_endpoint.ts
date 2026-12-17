@@ -12,11 +12,6 @@ import { SessionBackend } from './session_backend'
 import { MAX_OPEN_SOURCES, PipelineBackend, PipelineCommandError, PipelineConfigurationError } from './pipeline_backend'
 import { MediaClip, MediaClipOptions, MediaFrameOptions, MediaRange, MediaReader, MediaReads, Nanoseconds } from './media'
 
-/**
- * Endpoint to an EyePop.ai worker. Its jobs run on a backend: a worker session by default, or with
- * `isPipelineMode` the pipeline API's socket. The methods are the same either way; a backend that
- * cannot honour an option says so.
- */
 // every ProcessParams member; the record makes the compiler name a member added to ProcessParams and left out here
 const PROCESS_PARAMS_MEMBERS: Record<keyof ProcessParams, true> = {
     componentParams: true,
@@ -34,6 +29,11 @@ const PROCESS_PARAMS_MEMBERS: Record<keyof ProcessParams, true> = {
 }
 const PROCESS_PARAMS_KEYS = Object.keys(PROCESS_PARAMS_MEMBERS)
 
+/**
+ * Endpoint to an EyePop.ai worker. Its jobs run on a backend: a worker session by default, or with
+ * `isPipelineMode` the pipeline API's socket. The methods are the same either way; a backend that
+ * cannot honour an option says so.
+ */
 export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaReader {
     private readonly _backend: WorkerBackend
     private readonly _media: MediaReads

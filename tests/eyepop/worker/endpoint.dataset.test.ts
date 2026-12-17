@@ -317,12 +317,13 @@ describe('dataset recording on a worker session (AIW-236, AIW-229)', () => {
     test('a group sends dataset and the media cache members in its body (AIW-231)', async () => {
         const bodies: Array<Record<string, any>> = []
         recordingSource(bodies)
-        await all(await endpoint.loadFromGroup(['https://images.example/a.jpg', 'https://images.example/b.jpg'], { dataset: { uuid: DATASET, popName: 'sdk-node' }, mediaCacheSeconds: 900 }))
+        await all(await endpoint.loadFromGroup(['https://images.example/a.jpg', 'https://images.example/b.jpg'], { dataset: { uuid: DATASET, popName: 'sdk-node' }, mediaCacheSeconds: 900, mediaCacheReencode: true }))
         await all(await endpoint.loadFromGroup(['https://images.example/a.jpg']))
         expect(bodies).toHaveLength(2)
         expect(bodies[0]?.['sourceType']).toBe('GROUP')
         expect(bodies[0]?.['dataset']).toEqual({ uuid: DATASET, popName: 'sdk-node' })
         expect(bodies[0]?.['mediaCacheSeconds']).toBe(900)
+        expect(bodies[0]?.['mediaCacheReencode']).toBe(true)
         expect(bodies[1]).not.toHaveProperty('dataset')
         expect(bodies[1]).not.toHaveProperty('mediaCacheSeconds')
     })
@@ -347,6 +348,20 @@ describe('dataset recording on a worker session (AIW-236, AIW-229)', () => {
         expect(uploads[0]?.query['mediaCacheSeconds']).toBe('900')
         expect(uploads[0]?.body).toMatch(/name="dataset"\r\nContent-Type: application\/json\r\n\r\n\{"uuid":"06b22d203f8f776b80006951157417ea"\}/)
         expect(uploads[0]?.body.match(/name="file"/g)).toHaveLength(2)
+    })
+
+    test("an older instance's invalid_request for a multipart group upload with dataset is a PipelineCommandError", async () => {
+        server.post(`/worker/pipelines/${pipelineId}/source`).mockImplementation(async ctx => {
+            await ctx.request.req.toArray()
+            ctx.status = 400
+            ctx.response.headers['content-type'] = 'application/json'
+            ctx.body = JSON.stringify({ error: 'invalid_request', message: 'dataset is not taken on a multipart group upload' })
+        })
+        const blobs = () => [new Blob([new Uint8Array([1, 2])]), new Blob([new Uint8Array([3, 4])])]
+        const stream = await rejection(all(await endpoint.uploadStreamGroup(blobs(), ['image/jpeg', 'image/jpeg'], { dataset: { uuid: DATASET } })), PipelineCommandError)
+        expect(stream.error).toBe('invalid_request')
+        const file = await rejection(all(await endpoint.uploadGroup(['./tests/test.jpg', './tests/test.jpg'], { dataset: { uuid: DATASET } })), PipelineCommandError)
+        expect(file.error).toBe('invalid_request')
     })
 
     test("the instance's invalid_request for a group's dataset is a PipelineCommandError", async () => {
