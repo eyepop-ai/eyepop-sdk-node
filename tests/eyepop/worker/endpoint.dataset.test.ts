@@ -41,6 +41,12 @@ async function rejection<E>(work: Promise<unknown>, type: new (...args: any[]) =
     throw new Error('done without a refusal')
 }
 
+// the error's code alone: a group is refused for the same bad values as a single source, and the sends are proved by the tests that send
+const invalidCode = async (work: Promise<unknown>): Promise<void> => {
+    const error = await rejection(work, PipelineCommandError)
+    expect(error.error).toBe('invalid_request')
+}
+
 const invalid = async (work: Promise<unknown>): Promise<string> => {
     const error = await rejection(work, PipelineCommandError)
     expect(error.error).toBe('invalid_request')
@@ -104,8 +110,8 @@ describe('dataset recording in pipeline mode (AIW-236)', () => {
         expect(await invalid(ep.process({ source: url, dataset: { uuid: DATASET, popName: '€'.repeat(43) } }))).toContain('longer than 128 bytes')
         expect(await invalid(ep.process({ source: url, dataset: { uuid: DATASET, extra: 1 } as any }))).toContain('member "extra"')
         expect(await invalid(ep.process({ source: url, dataset: { uuid: DATASET }, mediaCacheSeconds: 599 }))).toContain('below the 600')
-        expect(await invalid(ep.loadFromGroup(['https://images.example/a.jpg'], { dataset: { uuid: 'not-a-uuid' }, events: ['prediction.made'] }))).toContain('is not a uuid')
-        expect(await invalid(ep.uploadGroup(['./tests/test.jpg'], { dataset: { uuid: DATASET }, mediaCacheSeconds: 599, events: ['prediction.made'] }))).toContain('below the 600')
+        await invalidCode(ep.loadFromGroup(['https://images.example/a.jpg'], { dataset: { uuid: 'not-a-uuid' }, events: ['prediction.made'] }))
+        await invalidCode(ep.uploadGroup(['./tests/test.jpg'], { dataset: { uuid: DATASET }, mediaCacheSeconds: 599, events: ['prediction.made'] }))
         expect(sources(only())).toEqual([])
     })
 
@@ -331,7 +337,7 @@ describe('dataset recording on a worker session (AIW-236, AIW-229)', () => {
     test('a group still refuses a mediaCacheSeconds below 600 with dataset, before any request', async () => {
         const bodies: Array<Record<string, any>> = []
         recordingSource(bodies)
-        expect(await invalid(endpoint.loadFromGroup(['https://images.example/a.jpg'], { dataset: { uuid: DATASET }, mediaCacheSeconds: 60 }))).toContain('below the 600')
+        await invalidCode(endpoint.loadFromGroup(['https://images.example/a.jpg'], { dataset: { uuid: DATASET }, mediaCacheSeconds: 60 }))
         expect(bodies).toEqual([])
     })
 

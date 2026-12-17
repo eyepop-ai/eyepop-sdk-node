@@ -593,7 +593,7 @@ export interface ProcessParams {
      * Record the source to the media cache and keep its last this many seconds, on a worker session and in
      * pipeline mode alike. At most the server's maximum, one day by default. In pipeline mode the job's
      * `mediaId` names the recording once the source starts; the pipeline API refuses it without a media cache
-     * and for a token that names no account. A group records too, from eyepop-worker v4.34.22.
+     * and for a token that names no account. A group records too, from eyepop-worker v4.34.22 (see `dataset`).
      */
     mediaCacheSeconds?: number | undefined
     /**
@@ -620,8 +620,10 @@ export interface ProcessParams {
      * `dataset_not_configured` (it keeps no dataset recordings, a cloud session's instance for one), `dataset_refused`
      * (the Dataset API will not take the caller's uploads to the dataset) or `dataset_unavailable` (worth retrying).
      * An `assetUuid` source is accepted with it and records nothing new. A still image or a group records too, as one
-     * asset per image (`<mediaId>/<i>`, tagged `group_index:<i>` and `group_size:<n>`), from eyepop-worker v4.34.22; an
-     * older server refuses a group with `dataset` itself, with `PipelineCommandError` `invalid_request`.
+     * asset per image (`<mediaId>/<i>`, tagged `group_index:<i>` and `group_size:<n>`), in pipeline mode and with a
+     * worker session's `loadFromGroup` from eyepop-worker v4.34.22, and with a worker session's multipart `uploadGroup`
+     * and `uploadStreamGroup` from eyepop-worker 4.34.23, whose instance takes `dataset` on a multipart group. An older
+     * server refuses a group with `dataset` itself, with `PipelineCommandError` `invalid_request`.
      */
     dataset?: DatasetRecording | undefined
     /**
