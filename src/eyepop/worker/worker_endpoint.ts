@@ -17,6 +17,23 @@ import { MediaClip, MediaClipOptions, MediaFrameOptions, MediaRange, MediaReader
  * `isPipelineMode` the pipeline API's socket. The methods are the same either way; a backend that
  * cannot honour an option says so.
  */
+// every ProcessParams member; the record makes the compiler name a member added to ProcessParams and left out here
+const PROCESS_PARAMS_MEMBERS: Record<keyof ProcessParams, true> = {
+    componentParams: true,
+    motionDetect: true,
+    roi: true,
+    fps: true,
+    targetResolution: true,
+    camera: true,
+    rtspForceNonCompliantUrl: true,
+    mediaCacheSeconds: true,
+    mediaCacheReencode: true,
+    dataset: true,
+    outputs: true,
+    events: true,
+}
+const PROCESS_PARAMS_KEYS = Object.keys(PROCESS_PARAMS_MEMBERS)
+
 export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaReader {
     private readonly _backend: WorkerBackend
     private readonly _media: MediaReads
@@ -143,22 +160,27 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
     public async process(param1: any, param2?: any): Promise<ResultStream> {
         if ((param1 as ProcessRequest).source !== undefined) {
             const request = param1 as ProcessRequest
-            this.validateProcessParams(request, isImageUpload(request.source), { group: false, asset: (request.source as AssetUuidSource).assetUuid !== undefined })
+            this.validateProcessParams(request, isImageUpload(request.source), { asset: (request.source as AssetUuidSource).assetUuid !== undefined })
             return await this.submit({ kind: 'source', source: request.source, params: request })
         } else {
+            // an object with ProcessParams members and no source would be taken as the V1 source, and every member dropped
+            const stray = PROCESS_PARAMS_KEYS.filter(key => param1 !== null && typeof param1 === 'object' && key in param1)
+            if (stray.length > 0) {
+                throw new Error(`process() takes ${stray.map(key => `"${key}"`).join(', ')} with a "source": process({ source: { ... }, ${stray[0]}: ... }); an object without "source" is the deprecated V1 source and its ProcessParams members would be dropped`)
+            }
             return await this.submit({ kind: 'source', source: param1 as Source, params: { componentParams: param2 } })
         }
     }
 
     /**
      * Reject a source's calibration, target resolution, outputs, events or dataset before any work is started for it.
-     * `still` is a source of still images, a group or an image upload; `group` a group, `asset` a Dataset API asset.
+     * `still` is a source of still images, a group or an image upload; `asset` a Dataset API asset.
      *
      * Called by every entry point that takes ProcessParams, before the
      * concurrency limit is acquired, so a request that can never be sent
      * does not hold a slot.
      */
-    private validateProcessParams(params: ProcessParams, still: boolean, source: { group: boolean; asset: boolean }): void {
+    private validateProcessParams(params: ProcessParams, still: boolean, source: { asset: boolean }): void {
         // the cloud delivers the outputs of pipeline mode and of a relayed pipeline
         validateSourceOutputs(params.outputs, params.events, { cloud: this.options().isPipelineMode === true || this.options().relay === true, still })
         if (params.camera !== undefined) {
@@ -180,7 +202,7 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
         if (paths.length === 0) {
             throw new Error('upload group requires at least one path')
         }
-        this.validateProcessParams(params, true, { group: true, asset: false })
+        this.validateProcessParams(params, true, { asset: false })
         return await this.submit({ kind: 'uploadGroup', paths, params })
     }
 
@@ -191,7 +213,7 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
         if (mimeTypes !== undefined && mimeTypes.length !== streams.length) {
             throw new Error('mimeTypes must have the same length as streams')
         }
-        this.validateProcessParams(params, true, { group: true, asset: false })
+        this.validateProcessParams(params, true, { asset: false })
         return await this.submit({ kind: 'uploadStreamGroup', streams, mimeTypes, params })
     }
 
@@ -199,7 +221,7 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
         if (urls.length === 0) {
             throw new Error('load from group requires at least one url')
         }
-        this.validateProcessParams(params, true, { group: true, asset: false })
+        this.validateProcessParams(params, true, { asset: false })
         return await this.submit({ kind: 'loadFromGroup', urls, params })
     }
 

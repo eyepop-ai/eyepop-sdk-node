@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+- **Image groups record into a Dataset API dataset** (AIW-231; eyepop-worker v4.34.22, eyepop-instance AIW-227). `uploadGroup`, `uploadStreamGroup` and `loadFromGroup` take `dataset` and `mediaCacheSeconds` and no longer reject them with `PipelineCommandError` `invalid_request` before anything is sent. A recorded group is one asset per image, `<mediaId>/<i>`, tagged `group_index:<i>` and `group_size:<n>`; a group of one is a single image. Pipeline mode sends them on the group's `setSource`; a worker session's `loadFromGroup` sends them in the `GROUP` source's body, and `uploadGroup` and `uploadStreamGroup` send `mediaCacheSeconds` in the query beside the `dataset` JSON part. `mediaCacheSeconds` below 600 with `dataset`, a bad `uuid` or `popName`, and `motionDetect` on a group still reject before the request. **Client impact:** additive. Needs eyepop-worker v4.34.22 or later; an older server refuses `dataset` on a group itself, as a `PipelineCommandError` `invalid_request`. eyepop-instance still refuses `dataset` on a multipart group upload (`uploadGroup`, `uploadStreamGroup`) of a worker session, with the same error; use `loadFromGroup` or pipeline mode.
+
+### Fixed
+- `process({ path, dataset, ... })` without `source` throws an error that names `source` (#316). The object was taken as the deprecated V1 `process(source, params)` call, and every `ProcessParams` member was dropped without a sign: nothing was recorded and `mediaId` was undefined. The V1 call with a source alone, or with component params, is unchanged.
+
 ## [4.8.0] - 2026-12-16
 
 ### Added

@@ -621,6 +621,9 @@ export class UploadGroupJob extends AbstractJob {
                 queryParams.set(key, value)
             }
         }
+        for (const [key, value] of Object.entries(uploadMediaCacheQuery(this._params))) {
+            queryParams.set(key, value)
+        }
         const postUrl = `${session.baseUrl.replace(/\/+$/, '')}/pipelines/${session.pipelineId}/source?${queryParams.toString()}`
 
         const parts: MultipartPart[] = uploadMetadataParts(this._params)
@@ -670,6 +673,9 @@ export class LoadFromGroupJob extends AbstractJob {
             sourceType: 'GROUP',
             sources: this._urls.map(url => ({ sourceType: 'URL', url })),
             version: this._version,
+            // the group records as one source: one asset per image (AIW-231)
+            ...mediaCacheMembers(this._params),
+            ...datasetMembers(this._params),
             ...sourceOutputMembers(this._params),
         }
         if (this._params.componentParams) {

@@ -93,16 +93,14 @@ export interface DatasetRecordingStatus {
 
 /** What a job is, for what `dataset` it can take. */
 export interface DatasetTarget {
-    /** The job is a group: `uploadGroup`, `uploadStreamGroup` or `loadFromGroup`. */
-    readonly group: boolean
     /** The source is a Dataset API asset, which is accepted with `dataset` and records nothing new. */
     readonly asset: boolean
 }
 
 /**
  * Why `dataset` cannot be sent as given, or `null` when it can: what the servers refuse as `invalid_request` in
- * every mode, a uuid that does not parse, a bad `popName`, a group (no server records one) and `mediaCacheSeconds`
- * below 600. What a server cannot honour otherwise, such as a cloud session's instance without dataset recording,
+ * every mode, a uuid that does not parse, a bad `popName` and `mediaCacheSeconds` below 600. A group is not refused: a
+ * server from eyepop-worker v4.34.22 on records it, an older one refuses it itself. What a server cannot honour otherwise, such as a cloud session's instance without dataset recording,
  * it answers itself.
  */
 export function datasetProblem(dataset: DatasetRecording, mediaCacheSeconds: number | undefined, target: DatasetTarget): string | null {
@@ -136,9 +134,6 @@ export function datasetProblem(dataset: DatasetRecording, mediaCacheSeconds: num
     if (target.asset) {
         // the server takes it and records nothing new for the dataset
         return null
-    }
-    if (target.group) {
-        return 'dataset records the source, and a group is still images that are not recorded'
     }
     if (mediaCacheSeconds !== undefined && mediaCacheSeconds < DATASET_MIN_MEDIA_CACHE_SECONDS) {
         return `mediaCacheSeconds ${mediaCacheSeconds} is below the ${DATASET_MIN_MEDIA_CACHE_SECONDS} a source with dataset needs to upload its chunks`
