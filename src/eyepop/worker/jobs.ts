@@ -7,6 +7,8 @@ import { HttpClient } from '../options'
 import { WebrtcWhip } from './webrtc_whip'
 import { Area } from 'EyePop/data/data_types'
 import { sourceOutputMembers } from './outputs'
+import { datasetMember, datasetRefusalOf } from './dataset'
+import { PipelineCommandError } from './pipeline_backend'
 
 type UploadBody = ReadableStream<Uint8Array> | Blob | BufferSource
 
@@ -20,6 +22,24 @@ function mediaCacheMembers(params: ProcessParams): Record<string, number | boole
         members['mediaCacheReencode'] = params.mediaCacheReencode
     }
     return members
+}
+
+/** The `dataset` member a source's body sends, the pipeline API's shape (AIW-236, AIW-229); none when unset. */
+function datasetMembers(params: ProcessParams): Record<string, unknown> {
+    return params.dataset !== undefined ? { dataset: datasetMember(params.dataset) } : {}
+}
+
+/**
+ * A refusal of a source by its instance: a `PipelineCommandError` with the code for a dataset refusal
+ * (`dataset_refused`, `dataset_unavailable`, `dataset_not_configured`), and for `invalid_request` when the request
+ * carried `dataset`, as pipeline mode throws them; else the message it was before.
+ */
+function sourceRefusal(prefix: string, status: number, text: string, withDataset: boolean): Error | string {
+    const refusal = datasetRefusalOf(text, withDataset)
+    if (refusal !== null) {
+        return new PipelineCommandError(refusal.code, refusal.message)
+    }
+    return `${prefix} ${status}: ${text}`
 }
 
 /**
@@ -129,7 +149,7 @@ export class AbstractJob implements ResultStream {
 
     /**
      * The recording's id, from the `recording` event that starts the result stream of a source that records to the
-     * media cache (`mediaCacheSeconds`); undefined until then and for a source that does not record.
+     * media cache (`mediaCacheSeconds` or `dataset`); undefined until then and for a source that does not record.
      */
     get mediaId(): string | undefined {
         return this._mediaId
@@ -202,7 +222,7 @@ export class AbstractJob implements ResultStream {
                                 break
                             }
                         } else if (!response.ok) {
-                            reject(`upload error ${response.status}: ${await response.text()}`)
+                            reject(sourceRefusal('upload error', response.status, await response.text(), this._params.dataset !== undefined))
                             break
                         } else if (response.body) {
                             resolve(response.body)
@@ -260,6 +280,10 @@ function uploadMetadataParts(params: ProcessParams): MultipartPart[] {
     }
     if (params.targetResolution) {
         json('targetResolution', params.targetResolution)
+    }
+    if (params.dataset !== undefined) {
+        // the instance's upload routes take dataset as a JSON part, with the url source's shape (AIW-229)
+        json('dataset', datasetMember(params.dataset))
     }
     return parts
 }
@@ -402,7 +426,8 @@ export class UploadJob extends AbstractJob {
                 .then(async value => {
                     if (!value.ok) {
                         const text = await value.text().catch(() => '')
-                        this.failSide(new Error(`upload error ${value.status}: ${text}`))
+                        const refusal = sourceRefusal('upload error', value.status, text, this._params.dataset !== undefined)
+                        this.failSide(refusal instanceof Error ? refusal : new Error(refusal))
                     } else if (value.status != 204) {
                         this._requestLogger.debug(`unexpected status ${value.status} for POST ${postUrl}`)
                     }
@@ -536,6 +561,7 @@ export class LoadFromJob extends AbstractJob {
             // the worker's own default to decide rather than pinning it here.
             rtspForceNonCompliantUrl: this._params.rtspForceNonCompliantUrl,
             ...mediaCacheMembers(this._params),
+            ...datasetMembers(this._params),
             ...sourceOutputMembers(this._params),
         }
         if (this._params.motionDetect) {
@@ -705,6 +731,7 @@ export class LoadFromAssetUuidJob extends AbstractJob {
             camera: this._params.camera,
             version: this._version,
             ...mediaCacheMembers(this._params),
+            ...datasetMembers(this._params),
             ...sourceOutputMembers(this._params),
         }
         if (this._params.motionDetect) {
@@ -772,6 +799,8 @@ export class LoadMediaStreamJob extends AbstractJob {
             targetResolution: this._params.targetResolution,
             camera: this._params.camera,
             version: this._version,
+            ...mediaCacheMembers(this._params),
+            ...datasetMembers(this._params),
             ...sourceOutputMembers(this._params),
         }
         if (this._params.motionDetect) {

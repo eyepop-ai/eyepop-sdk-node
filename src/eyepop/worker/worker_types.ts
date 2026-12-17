@@ -3,6 +3,7 @@ import type { MediaFrameOptions } from './media'
 import { Area } from 'EyePop/data/data_types'
 import { Camera, validateCamera } from '../camera'
 import type { PredictionEventName, SourceOutput } from './outputs'
+import type { DatasetRecording } from './dataset'
 
 export enum PredictionVersion {
     V1 = 1,
@@ -115,7 +116,7 @@ export interface ResultStream extends AsyncIterable<Prediction> {
      */
     readonly milliComputeUnits?: number | undefined
     /**
-     * The recording's id, on a stream whose source records to the media cache (`mediaCacheSeconds`): an opaque
+     * The recording's id, on a stream whose source records to the media cache (`mediaCacheSeconds` or `dataset`): an opaque
      * string to pass back unchanged to the endpoint's `mediaRange`, `mediaFrame` and `mediaClip`. In pipeline mode
      * it comes with the source's start (`v1.`), on a worker session with the `recording` event that starts the
      * source's result stream (`v2.`, eyepop-instance spec 025). Undefined until then and for a source that does not
@@ -602,6 +603,25 @@ export interface ProcessParams {
      * API takes it with `mediaCacheSeconds` as it is.
      */
     mediaCacheReencode?: boolean | undefined
+    /**
+     * Record the source into a Dataset API dataset (AIW-236; eyepop-instance spec 029): its recording, cut into
+     * chunks, becomes the dataset's assets and, with `annotate` (the default), every prediction made on it their
+     * annotations, labelled `pop:<popName>`. The source records to the media cache as with `mediaCacheSeconds`, for
+     * 3600 s when that is unset, and the job's `mediaId` names the recording; read how its upload is doing with
+     * `WorkerEndpoint.datasetStatus(mediaId)`. The dataset uploader uploads after the fact; nothing on the source's
+     * path waits for it.
+     *
+     * Pipeline mode sends it on `setSource` (eyepop-worker 4.34.16 or later). A worker session, a relayed pipeline's
+     * included, sends it with the same shape on the instance's source: in the body of a url, asset or media stream
+     * source, and as a `dataset` JSON part of an upload; the instance takes it from AIW-229 on. Refused with
+     * `PipelineCommandError` `invalid_request` before anything is sent, in either mode: for a group, with
+     * `mediaCacheSeconds` below 600, a `uuid` that is not a uuid, or a `popName` outside the Dataset API's grammar or
+     * over 128 bytes. A server that cannot honour it refuses the source with `PipelineCommandError`
+     * `dataset_not_configured` (it keeps no dataset recordings, a cloud session's instance for one), `dataset_refused`
+     * (the Dataset API will not take the caller's uploads to the dataset) or `dataset_unavailable` (worth retrying).
+     * An `assetUuid` source is accepted with it and records nothing new.
+     */
+    dataset?: DatasetRecording | undefined
     /**
      * Where the source's results go beside this stream, for as long as the source lives: webhooks in pipeline
      * mode and on a relayed pipeline; webhooks, MQTT and NATS (stdout where the instance allows it) on a worker

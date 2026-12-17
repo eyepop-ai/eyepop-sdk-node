@@ -134,7 +134,7 @@ Set it once for every source with `pop.defaults` instead — see [Composable Pop
 
 ### Recordings: thumbnails and clips
 
-A source with `mediaCacheSeconds` is recorded to the media cache, and its job's `mediaId` names the recording once the source starts. The endpoint reads it back by that `mediaId`: in pipeline mode from the pipeline API, on a worker session from the session's instance. A recording outlives its job, its socket and its session; once a session has ended, read its `mediaId` with a pipeline mode endpoint of the same account.
+A source with `mediaCacheSeconds`, or with `dataset` ([below](#recording-to-a-dataset)), is recorded to the media cache, and its job's `mediaId` names the recording once the source starts. The endpoint reads it back by that `mediaId`: in pipeline mode from the pipeline API, on a worker session from the session's instance. A recording outlives its job, its socket and its session; once a session has ended, read its `mediaId` with a pipeline mode endpoint of the same account.
 
 ```typescript
 const results = await endpoint.process({
@@ -165,6 +165,34 @@ Timestamps are nanoseconds from the start of the source's media, as predictions 
 A frame read right after its prediction often finds the moment not cached yet: the server waits up to `waitMs` (2000 by default, at most 10000) and then answers `425` with `Retry-After`, after which the SDK asks again until `deadlineMs` (30000 by default, 0 to not ask again) has passed. A pipeline API at capacity answers `503` `overloaded` with `Retry-After`, since reads pass the same limiter as sockets, and the SDK asks again the same way. Any other refusal throws `MediaReadError` with the HTTP `status` and the server's `error`, `reason` and `serverMessage`; `reason` is the code to act on, for example `stream_not_found` (404), `media_expired` (410), `clip_too_long` (400) or `media_cache_not_configured` (503).
 
 The pipeline API prices each read in milli compute units, in a dry run for now, and sends them in the `X-Milli-Compute-Units` response header: a clip's is its `milliComputeUnits`; a worker session's reads are part of its session minutes. The pipeline's warnings about a source, such as `media_cache_gop_too_long` for a camera that sends keyframes too rarely, are on the job's `warnings` in both modes and logged.
+
+### Recording to a dataset
+
+A source with `dataset` is recorded into a Dataset API dataset: the recording, cut into chunks, becomes the dataset's assets, and every prediction made on it their annotations. The server keeps the recording and its predictions, and the dataset uploader uploads them after the fact, so nothing on the source's path waits for the upload.
+
+```typescript
+const results = await endpoint.process({
+    source: { url: 'rtsp://camera.example.com/stream1' },
+    dataset: { uuid: '06b22d203f8f776b80006951157417ea', annotate: true, popName: 'people' },
+})
+
+for await (const prediction of results) {
+    // the predictions come back as for any source
+}
+
+const status = await endpoint.datasetStatus(results.mediaId!)
+// status.chunks is { pending, done, dropped }; status.drops counts the dropped chunks by reason
+```
+
+- `uuid` is the dataset's, with or without hyphens. `annotate`, `true` by default, uploads the predictions as annotations. `popName` names the pop in the annotations' label, `pop:<popName>`; without it the label is a short hash of the pop, so the recordings of one pop share a label. It must be a letter or digit followed by letters, digits, `.`, `_`, `+` and `-`, at most 128 bytes.
+- The source records to the media cache as with `mediaCacheSeconds`, for 3600 s when that is unset, and its job's `mediaId` names the recording, which the reads above also take. `mediaCacheSeconds` below 600 is refused: the uploader needs the room to let a chunk settle and to retry it.
+- Pipeline mode sends `dataset` on the pipeline API's `setSource`. A worker session, a relayed pipeline's included, sends it with the same shape on the instance's source: in the body of a url, asset or media stream source, and as a `dataset` JSON part of an upload (eyepop-instance AIW-229).
+- An `assetUuid` source is already in the Dataset API: it is accepted with `dataset` and records nothing new.
+- The SDK refuses `dataset` with `PipelineCommandError` `invalid_request` before anything is sent for a group, which no server records, and for a `uuid`, `popName` or `mediaCacheSeconds` the servers would refuse. A server's own `invalid_request` for a source with `dataset` is a `PipelineCommandError` in either mode too.
+- A server that cannot honour it rejects the job with `PipelineCommandError` and the code: `dataset_not_configured` where it keeps no dataset recordings (a cloud session's instance, for one), `dataset_refused` with the Dataset API's answer when the Dataset API will not take the caller's uploads to the dataset (the cloud checks this as a dry run under the caller's token), and `dataset_unavailable`, worth retrying, when the Dataset API or the server's database could not answer.
+- `endpoint.datasetStatus(mediaId)` answers how the recording is doing, in pipeline mode from the pipeline API's `/api/v1/media/{mediaId}/dataset`, on a worker session from its instance's `/media/{mediaId}/dataset`: `mediaId`, `datasetUuid`, `annotate`, `popName`, `credential` (`caller`, or `uploader` on premise), `startedAt`, `endedAt` (`null` while it runs), `lastSeenAt` (its heartbeat), `coveredNs` (how far its predictions are written, `null` before any are), `lostFlushes`, `chunks` (`pending`, `done`, `dropped`), `drops` by reason (`media_expired`, `media_gap`, `dataset_refused`, `credential_expired`, `credential_unreadable`), `assets` and `bytesUploaded`. It reports what the server and the uploader wrote last; a chunk counts once the uploader finds its segment, so a running recording's newest chunks are not counted yet. A recording the account does not hold, or one made without `dataset`, throws `MediaReadError` `dataset_recording_not_found` (404). It costs nothing.
+
+Dataset recording needs eyepop-worker 4.34.16 or later in pipeline mode; on a worker session, an instance with AIW-229.
 
 ### Next steps
 

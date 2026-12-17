@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- **Recording a source into a Dataset API dataset** (AIW-236; eyepop-instance spec 029, AIW-229). `ProcessParams.dataset` (`DatasetRecording`: `uuid`, `annotate`, `popName`) records the source into a dataset: its recording becomes the dataset's assets and, with `annotate` (the server's default), its predictions their annotations, labelled `pop:<popName>`. The source records to the media cache for 3600 s unless `mediaCacheSeconds` says otherwise, and the job's `mediaId` names the recording. Pipeline mode sends it on the pipeline API's `setSource`; a worker session, a relayed pipeline's included, sends the same shape on the instance's source, in the body of a url, asset or media stream source and as a `dataset` JSON part of an upload. `WorkerEndpoint.datasetStatus(mediaId)` reads how the upload is doing as a `DatasetRecordingStatus` (chunks by state, drops by reason, assets, bytes uploaded), from the pipeline API's `GET /api/v1/media/{mediaId}/dataset` or the instance's `GET /media/{mediaId}/dataset`; a refusal throws `MediaReadError`, `dataset_recording_not_found` for a recording without a dataset. A group rejects `dataset` with `PipelineCommandError` `invalid_request` before anything is sent, as do `mediaCacheSeconds` below 600, a `uuid` that is not one, and a `popName` outside the Dataset API's grammar or over 128 bytes. A server that cannot honour it rejects the job with `PipelineCommandError` `dataset_not_configured`, `dataset_refused` or `dataset_unavailable`, and its own `invalid_request` for a source with `dataset` with `PipelineCommandError` `invalid_request`, in either mode. Needs eyepop-worker 4.34.16 or later in pipeline mode, and an instance with AIW-229 on a worker session; an older server refuses `dataset`.
+
 ## [4.7.2] - 2026-12-11
 
 ### Fixed

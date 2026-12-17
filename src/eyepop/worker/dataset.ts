@@ -1,0 +1,183 @@
+/**
+ * Recording a source into a Dataset API dataset (AIW-236; eyepop-instance ADR-0038, spec 029, AIW-229).
+ *
+ * A source may carry `dataset`: the server records it to the media cache and keeps it, with every prediction made on
+ * it, for the dataset uploader to upload into the dataset. Pipeline mode sends it on the socket's `setSource`; a
+ * worker session (a relayed pipeline's included) on the instance's source: the body of a url, asset or media stream
+ * source, and a `dataset` JSON part of an upload. How such a recording is doing is read by its `mediaId`: at
+ * `GET {pipeline API url}/api/v1/media/{mediaId}/dataset` in pipeline mode, `GET {session base url}/media/{mediaId}/dataset`
+ * on a worker session.
+ */
+
+/** Record this source into a Dataset API dataset; see `ProcessParams.dataset`. */
+export interface DatasetRecording {
+    /** The dataset's uuid, with or without hyphens. */
+    uuid: string
+    /** Upload every prediction made on the source as an annotation of its assets. The server's default is `true`. */
+    annotate?: boolean | null | undefined
+    /**
+     * The pop's name in the annotations' label, `pop:<popName>`: a letter or digit followed by letters, digits, `.`,
+     * `_`, `+` and `-`, at most 128 bytes. Without it the label is a short hash of the pop, so the recordings of one
+     * pop share a label.
+     */
+    popName?: string | null | undefined
+}
+
+/** The least `mediaCacheSeconds` a source with `dataset` may ask for; without one it records for 3600 s. */
+export const DATASET_MIN_MEDIA_CACHE_SECONDS = 600
+/** The longest `dataset.popName`, in bytes. */
+export const DATASET_MAX_POP_NAME_BYTES = 128
+
+// The Dataset API's grammar for the tag of pop:<popName>, as the pipeline API checks it.
+const POP_NAME = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/
+// The forms of a uuid the pipeline API parses: hyphenated, bare hex, braced or as a urn.
+const HYPHENATED = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
+// Go's uuid.Parse takes the urn prefix in any case, and of the 38-character form checks only the uuid between its
+// first and last character, which are braces in practice.
+const UUID = new RegExp(`^(?:${HYPHENATED}|[uU][rR][nN]:[uU][uU][iI][dD]:${HYPHENATED}|.${HYPHENATED}.|[0-9a-fA-F]{32})$`)
+
+/** Whose token uploads a dataset recording: the caller's (stored encrypted), or the uploader's own key on premise. */
+export type DatasetCredential = 'caller' | 'uploader'
+
+/** A dataset recording's chunks by state. */
+export interface DatasetChunkCounts {
+    /** Waiting to settle, to be uploaded or to be retried. */
+    readonly pending: number
+    /** Uploaded. */
+    readonly done: number
+    /** Never to be uploaded; `drops` says why. */
+    readonly dropped: number
+}
+
+/**
+ * How a dataset recording is doing, as the pipeline API answers `GET /api/v1/media/{mediaId}/dataset`: observed
+ * state, what the pipeline API and the dataset uploader wrote last.
+ */
+export interface DatasetRecordingStatus {
+    readonly mediaId: string
+    /** The dataset's uuid in its hyphenated form, whichever form the source gave. */
+    readonly datasetUuid: string
+    readonly annotate: boolean
+    /** The pop's name in the annotations' label: the source's `popName`, or the pop's short hash. */
+    readonly popName: string
+    /** Whose token uploads it. The token itself is never answered. */
+    readonly credential: DatasetCredential
+    /** When the source started, an RFC 3339 time. */
+    readonly startedAt: string
+    /** When the source ended or its socket closed; `null` while it runs. */
+    readonly endedAt: string | null
+    /**
+     * The recording's heartbeat, refreshed every few minutes while it is open. An open recording whose heartbeat is
+     * 15 minutes old lost its pipeline API, and the uploader counts it as ended.
+     */
+    readonly lastSeenAt: string
+    /**
+     * The media timestamp, in nanoseconds, up to which predictions are written; `null` before any are. A number holds
+     * it exactly up to 2^53 ns, about 104 days of media; past that it is rounded, as the JSON is parsed.
+     */
+    readonly coveredNs: number | null
+    /** Stretches whose predictions were lost before they were written; their chunks upload without them. */
+    readonly lostFlushes: number
+    /** The chunks by state. A chunk counts once the uploader finds its segment, so the newest are not counted yet. */
+    readonly chunks: DatasetChunkCounts
+    /**
+     * The dropped chunks by reason: `media_expired`, `media_gap`, `dataset_refused`, `credential_expired`,
+     * `credential_unreadable`. Empty while nothing is dropped.
+     */
+    readonly drops: Readonly<Record<string, number>>
+    /** Done chunks that name the asset they created. */
+    readonly assets: number
+    /** Bytes of the done chunks. */
+    readonly bytesUploaded: number
+}
+
+/** What a job is, for what `dataset` it can take. */
+export interface DatasetTarget {
+    /** The job is a group: `uploadGroup`, `uploadStreamGroup` or `loadFromGroup`. */
+    readonly group: boolean
+    /** The source is a Dataset API asset, which is accepted with `dataset` and records nothing new. */
+    readonly asset: boolean
+}
+
+/**
+ * Why `dataset` cannot be sent as given, or `null` when it can: what the servers refuse as `invalid_request` in
+ * every mode, a uuid that does not parse, a bad `popName`, a group (no server records one) and `mediaCacheSeconds`
+ * below 600. What a server cannot honour otherwise, such as a cloud session's instance without dataset recording,
+ * it answers itself.
+ */
+export function datasetProblem(dataset: DatasetRecording, mediaCacheSeconds: number | undefined, target: DatasetTarget): string | null {
+    if (dataset === null || typeof dataset !== 'object' || Array.isArray(dataset)) {
+        return 'dataset must be an object with a uuid'
+    }
+    for (const [member, value] of Object.entries(dataset)) {
+        // a member whose value is undefined never reaches the server, as JSON.stringify drops it
+        if (value !== undefined && member !== 'uuid' && member !== 'annotate' && member !== 'popName') {
+            return `dataset has a member ${JSON.stringify(member)}; it takes uuid, annotate and popName`
+        }
+    }
+    if (typeof dataset.uuid !== 'string' || !UUID.test(dataset.uuid)) {
+        return `dataset.uuid ${JSON.stringify(dataset.uuid)} is not a uuid`
+    }
+    // null is unset, as the server decodes it
+    if (dataset.annotate !== undefined && dataset.annotate !== null && typeof dataset.annotate !== 'boolean') {
+        return 'dataset.annotate must be true or false'
+    }
+    if (dataset.popName !== undefined && dataset.popName !== null) {
+        if (typeof dataset.popName !== 'string') {
+            return 'dataset.popName must be a string'
+        }
+        if (new TextEncoder().encode(dataset.popName).length > DATASET_MAX_POP_NAME_BYTES) {
+            return `dataset.popName is longer than ${DATASET_MAX_POP_NAME_BYTES} bytes`
+        }
+        if (dataset.popName !== '' && !POP_NAME.test(dataset.popName)) {
+            return "dataset.popName must start with a letter or digit and hold only letters, digits, '.', '_', '+' and '-'"
+        }
+    }
+    if (target.asset) {
+        // the server takes it and records nothing new for the dataset
+        return null
+    }
+    if (target.group) {
+        return 'dataset records the source, and a group is still images that are not recorded'
+    }
+    if (mediaCacheSeconds !== undefined && mediaCacheSeconds < DATASET_MIN_MEDIA_CACHE_SECONDS) {
+        return `mediaCacheSeconds ${mediaCacheSeconds} is below the ${DATASET_MIN_MEDIA_CACHE_SECONDS} a source with dataset needs to upload its chunks`
+    }
+    return null
+}
+
+/** The codes a server refuses a dataset source with, beside `invalid_request`. */
+const DATASET_REFUSALS = new Set(['dataset_refused', 'dataset_unavailable', 'dataset_not_configured'])
+
+/**
+ * The dataset refusal in an error body of an instance's source route, `{error, reason, message}`, or `null`: its
+ * code, from `reason` or else `error`, and its message. `withInvalidRequest`, for a request that carried `dataset`,
+ * also takes `invalid_request`, as pipeline mode answers it.
+ */
+export function datasetRefusalOf(text: string, withInvalidRequest: boolean = false): { code: string; message: string } | null {
+    let body: unknown
+    try {
+        body = JSON.parse(text)
+    } catch {
+        return null
+    }
+    if (body === null || typeof body !== 'object') {
+        return null
+    }
+    const fields = body as Record<string, unknown>
+    const known = (value: unknown) => typeof value === 'string' && (DATASET_REFUSALS.has(value) || (withInvalidRequest && value === 'invalid_request'))
+    const code = [fields['reason'], fields['error']].find(known) as string | undefined
+    if (code === undefined) {
+        return null
+    }
+    return { code, message: typeof fields['message'] === 'string' ? fields['message'] : '' }
+}
+
+/** `dataset` as a source sends it, in either mode: its members as given, an unset one left out. */
+export function datasetMember(dataset: DatasetRecording): Record<string, unknown> {
+    return {
+        uuid: dataset.uuid,
+        ...(dataset.annotate !== undefined && dataset.annotate !== null ? { annotate: dataset.annotate } : {}),
+        ...(typeof dataset.popName === 'string' && dataset.popName !== '' ? { popName: dataset.popName } : {}),
+    }
+}
