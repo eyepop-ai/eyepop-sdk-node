@@ -799,6 +799,7 @@ export class LoadMediaStreamJob extends AbstractJob {
             targetResolution: this._params.targetResolution,
             camera: this._params.camera,
             version: this._version,
+            ...mediaCacheMembers(this._params),
             ...datasetMembers(this._params),
             ...sourceOutputMembers(this._params),
         }

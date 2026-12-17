@@ -354,6 +354,21 @@ describe('dataset recording on a worker session (AIW-236, AIW-229)', () => {
         expect(bodies).toHaveLength(1)
         expect(bodies[0]?.['sourceType']).toBe('WHIP')
         expect(bodies[0]?.['dataset']).toEqual({ uuid: DATASET, popName: 'camera' })
+        expect(bodies[0]).not.toHaveProperty('mediaCacheSeconds')
+    })
+
+    test("a media stream source sends its media cache retention beside dataset", async () => {
+        const bodies: Array<Record<string, any>> = []
+        recordingSource(bodies)
+        server.get(`/worker/pipelines/${pipelineId}/liveIngress/whip/:ingress`).mockImplementation(async ctx => {
+            await new Promise(resolve => setTimeout(resolve, 200))
+            ctx.status = 500
+        })
+        const job = await endpoint.process({ source: { mediaStream: {} as MediaStream }, dataset: { uuid: DATASET }, mediaCacheSeconds: 7200 })
+        await all(job).catch(() => undefined)
+        expect(bodies).toHaveLength(1)
+        expect(bodies[0]?.['mediaCacheSeconds']).toBe(7200)
+        expect(bodies[0]?.['dataset']).toEqual({ uuid: DATASET })
     })
 
     test("a streamed upload's dataset refusal fails its job with the code", async () => {
