@@ -41,6 +41,12 @@ async function rejection<E>(work: Promise<unknown>, type: new (...args: any[]) =
     throw new Error('done without a refusal')
 }
 
+// the error's code alone: a group is refused for the same bad values as a single source, and the sends are proved by the tests that send
+const invalidCode = async (work: Promise<unknown>): Promise<void> => {
+    const error = await rejection(work, PipelineCommandError)
+    expect(error.error).toBe('invalid_request')
+}
+
 const invalid = async (work: Promise<unknown>): Promise<string> => {
     const error = await rejection(work, PipelineCommandError)
     expect(error.error).toBe('invalid_request')
@@ -104,9 +110,49 @@ describe('dataset recording in pipeline mode (AIW-236)', () => {
         expect(await invalid(ep.process({ source: url, dataset: { uuid: DATASET, popName: '€'.repeat(43) } }))).toContain('longer than 128 bytes')
         expect(await invalid(ep.process({ source: url, dataset: { uuid: DATASET, extra: 1 } as any }))).toContain('member "extra"')
         expect(await invalid(ep.process({ source: url, dataset: { uuid: DATASET }, mediaCacheSeconds: 599 }))).toContain('below the 600')
-        expect(await invalid(ep.loadFromGroup(['https://images.example/a.jpg'], { dataset: { uuid: DATASET }, events: ['prediction.made'] }))).toContain('a group')
-        expect(await invalid(ep.uploadGroup(['./tests/test.jpg'], { dataset: { uuid: DATASET }, events: ['prediction.made'] }))).toContain('a group')
+        await invalidCode(ep.loadFromGroup(['https://images.example/a.jpg'], { dataset: { uuid: 'not-a-uuid' }, events: ['prediction.made'] }))
+        await invalidCode(ep.uploadGroup(['./tests/test.jpg'], { dataset: { uuid: DATASET }, mediaCacheSeconds: 599, events: ['prediction.made'] }))
         expect(sources(only())).toEqual([])
+    })
+
+    test('process() with ProcessParams members and no source throws, naming source, instead of dropping them (#316)', async () => {
+        await expect(ep.process({ path: './tests/test.jpg', dataset: { uuid: DATASET }, mediaCacheSeconds: 600 } as any)).rejects.toThrow(/"dataset".* with a "source"/)
+        expect(sources(only())).toEqual([])
+        // a V1 source alone, and the V1 call with its component params, still go
+        await all(await ep.process({ url: 'https://images.example/a.jpg' }))
+        await all(await ep.process({ url: 'https://images.example/b.jpg' }, []))
+        expect(sources(only())).toHaveLength(2)
+    })
+
+    test('a group sends dataset and mediaCacheSeconds on its setSource (AIW-231)', async () => {
+        const recorded = await ep.loadFromGroup(['https://images.example/a.jpg', 'https://images.example/b.jpg'], {
+            dataset: { uuid: DATASET, popName: 'sdk-node' },
+            mediaCacheSeconds: 900,
+            mediaCacheReencode: true,
+            events: ['prediction.made'],
+        })
+        await all(recorded)
+        const uploaded = await ep.uploadStreamGroup([new Blob([new Uint8Array([1, 2, 3])]), new Blob([new Uint8Array([4, 5, 6])])], ['image/jpeg', 'image/jpeg'], {
+            dataset: { uuid: DATASET },
+            mediaCacheSeconds: 600,
+            events: ['prediction.made'],
+        })
+        await all(uploaded)
+        const [first, second] = sources(only()) as [Record<string, any>, Record<string, any>]
+        expect(first['group']).toHaveLength(2)
+        expect(first['dataset']).toEqual({ uuid: DATASET, popName: 'sdk-node' })
+        expect(first['mediaCacheSeconds']).toBe(900)
+        expect(first['mediaCacheReencode']).toBe(true)
+        expect(second['group']).toHaveLength(2)
+        expect(second['dataset']).toEqual({ uuid: DATASET })
+        expect(second['mediaCacheSeconds']).toBe(600)
+    })
+
+    test("a server before v4.34.22 refuses a group's dataset itself, as a PipelineCommandError", async () => {
+        fake.refusals.push('invalid_request')
+        const job = await ep.loadFromGroup(['https://images.example/a.jpg'], { dataset: { uuid: DATASET }, events: ['prediction.made'] })
+        const error = await rejection(all(job), PipelineCommandError)
+        expect(error.error).toBe('invalid_request')
     })
 
     test('a popName of 128 bytes, and every form of uuid the pipeline API parses, are sent', async () => {
@@ -274,11 +320,64 @@ describe('dataset recording on a worker session (AIW-236, AIW-229)', () => {
         expect(error.detail).toBe('this instance keeps no dataset recording')
     })
 
-    test('a group is refused before any request', async () => {
+    test('a group sends dataset and the media cache members in its body (AIW-231)', async () => {
         const bodies: Array<Record<string, any>> = []
         recordingSource(bodies)
-        expect(await invalid(endpoint.loadFromGroup(['https://images.example/a.jpg'], { dataset: { uuid: DATASET } }))).toContain('a group')
+        await all(await endpoint.loadFromGroup(['https://images.example/a.jpg', 'https://images.example/b.jpg'], { dataset: { uuid: DATASET, popName: 'sdk-node' }, mediaCacheSeconds: 900, mediaCacheReencode: true }))
+        await all(await endpoint.loadFromGroup(['https://images.example/a.jpg']))
+        expect(bodies).toHaveLength(2)
+        expect(bodies[0]?.['sourceType']).toBe('GROUP')
+        expect(bodies[0]?.['dataset']).toEqual({ uuid: DATASET, popName: 'sdk-node' })
+        expect(bodies[0]?.['mediaCacheSeconds']).toBe(900)
+        expect(bodies[0]?.['mediaCacheReencode']).toBe(true)
+        expect(bodies[1]).not.toHaveProperty('dataset')
+        expect(bodies[1]).not.toHaveProperty('mediaCacheSeconds')
+    })
+
+    test('a group still refuses a mediaCacheSeconds below 600 with dataset, before any request', async () => {
+        const bodies: Array<Record<string, any>> = []
+        recordingSource(bodies)
+        await invalidCode(endpoint.loadFromGroup(['https://images.example/a.jpg'], { dataset: { uuid: DATASET }, mediaCacheSeconds: 60 }))
         expect(bodies).toEqual([])
+    })
+
+    test('an upload group sends dataset as a JSON part and mediaCacheSeconds in its query (AIW-231)', async () => {
+        const uploads: Array<{ query: Record<string, any>; body: string }> = []
+        server.post(`/worker/pipelines/${pipelineId}/source`).mockImplementation(async ctx => {
+            uploads.push({ query: { ...ctx.request.query }, body: Buffer.concat(await ctx.request.req.toArray()).toString('latin1') })
+            ctx.status = 200
+            ctx.response.headers['content-type'] = 'application/json'
+            ctx.body = JSON.stringify({ timestamp: 0 })
+        })
+        await all(await endpoint.uploadStreamGroup([new Blob([new Uint8Array([1, 2])]), new Blob([new Uint8Array([3, 4])])], ['image/jpeg', 'image/jpeg'], { dataset: { uuid: DATASET }, mediaCacheSeconds: 900 }))
+        expect(uploads).toHaveLength(1)
+        expect(uploads[0]?.query['mediaCacheSeconds']).toBe('900')
+        expect(uploads[0]?.body).toMatch(/name="dataset"\r\nContent-Type: application\/json\r\n\r\n\{"uuid":"06b22d203f8f776b80006951157417ea"\}/)
+        expect(uploads[0]?.body.match(/name="file"/g)).toHaveLength(2)
+    })
+
+    test("an older instance's invalid_request for a multipart group upload with dataset is a PipelineCommandError", async () => {
+        server.post(`/worker/pipelines/${pipelineId}/source`).mockImplementation(async ctx => {
+            await ctx.request.req.toArray()
+            ctx.status = 400
+            ctx.response.headers['content-type'] = 'application/json'
+            ctx.body = JSON.stringify({ error: 'invalid_request', message: 'dataset is not taken on a multipart group upload' })
+        })
+        const blobs = () => [new Blob([new Uint8Array([1, 2])]), new Blob([new Uint8Array([3, 4])])]
+        const stream = await rejection(all(await endpoint.uploadStreamGroup(blobs(), ['image/jpeg', 'image/jpeg'], { dataset: { uuid: DATASET } })), PipelineCommandError)
+        expect(stream.error).toBe('invalid_request')
+        const file = await rejection(all(await endpoint.uploadGroup(['./tests/test.jpg', './tests/test.jpg'], { dataset: { uuid: DATASET } })), PipelineCommandError)
+        expect(file.error).toBe('invalid_request')
+    })
+
+    test("the instance's invalid_request for a group's dataset is a PipelineCommandError", async () => {
+        server.patch(`/worker/pipelines/${pipelineId}/source`).mockImplementation(ctx => {
+            ctx.status = 400
+            ctx.response.headers['content-type'] = 'application/json'
+            ctx.body = JSON.stringify({ error: 'invalid_request', message: 'dataset is not taken on a group' })
+        })
+        const error = await rejection(all(await endpoint.loadFromGroup(['https://images.example/a.jpg'], { dataset: { uuid: DATASET } })), PipelineCommandError)
+        expect(error.error).toBe('invalid_request')
     })
 
     test("datasetStatus reads the instance's /media/{mediaId}/dataset", async () => {
