@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Changed
+- Tests: the worker connect tests use `eyepop.image-contents:latest` instead of the retired `eyepop.vlm.preview`.
 - Docs: a cloud worker session refuses a source with `dataset`, `uploadGroup` and `uploadStreamGroup` included, with `PipelineCommandError` `dataset_not_configured`; in the cloud record through pipeline mode. A worker session records a group only on an on-premise instance started with dataset recording on (`eyepop instance init --dataset-recording on`), with eyepop-worker 4.34.25 or later (AIW-231).
 
 ## [4.9.0] - 2026-12-17
