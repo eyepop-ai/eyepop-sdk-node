@@ -93,12 +93,18 @@ describe('dataset recording in pipeline mode (AIW-236)', () => {
         expect(plain.mediaId).toBeUndefined()
     })
 
-    test('an asset source takes dataset, whatever its mediaCacheSeconds, and records nothing new', async () => {
-        const job = await ep.process({ source: { assetUuid: 'an-asset' }, dataset: { uuid: DATASET }, mediaCacheSeconds: 60 })
-        await all(job)
+    test('an asset source with dataset is refused before anything is sent', async () => {
+        const message = 'dataset cannot record an asset source: its media is a Dataset API asset already'
+        expect(await invalid(ep.process({ source: { assetUuid: 'an-asset' }, dataset: { uuid: DATASET } }))).toContain(message)
+        expect(await invalid(ep.process({ source: { assetUuid: 'an-asset' }, dataset: { uuid: DATASET }, mediaCacheSeconds: 60 }))).toContain(message)
+        expect(fake.sockets.length === 0 || sources(only()).length === 0).toBe(true)
+    })
+
+    test('an asset source without dataset still runs', async () => {
+        await all(await ep.process({ source: { assetUuid: 'an-asset' } }))
         const [command] = sources(only()) as [Record<string, any>]
         expect(command['assetUuid']).toBe('an-asset')
-        expect(command['dataset']).toEqual({ uuid: DATASET })
+        expect(command).not.toHaveProperty('dataset')
     })
 
     test('what the pipeline API refuses as invalid_request is refused before anything is sent', async () => {
@@ -279,17 +285,26 @@ describe('dataset recording on a worker session (AIW-236, AIW-229)', () => {
         })
     }
 
+    test('a session refuses an asset source with dataset before anything is sent', async () => {
+        const bodies: Array<Record<string, any>> = []
+        recordingSource(bodies)
+        const error = await rejection(endpoint.process({ source: { assetUuid: 'an-asset' }, dataset: { uuid: DATASET } }), PipelineCommandError)
+        expect(error.error).toBe('invalid_request')
+        expect(error.detail).toContain('cannot record an asset source')
+        expect(bodies).toHaveLength(0)
+    })
+
     test('a url or asset source sends dataset in its body, with the shape of pipeline mode', async () => {
         const bodies: Array<Record<string, any>> = []
         recordingSource(bodies)
         const url = await endpoint.process({ source: { url: 'rtsp://camera.example/1' }, dataset: { uuid: DATASET, annotate: true, popName: 'sdk-node' } })
         await all(url)
-        await all(await endpoint.process({ source: { assetUuid: 'an-asset' }, dataset: { uuid: DATASET } }))
+        await all(await endpoint.process({ source: { assetUuid: 'an-asset' } }))
         await all(await endpoint.process({ source: { url: 'rtsp://camera.example/2' } }))
         expect(bodies).toHaveLength(3)
         expect(bodies[0]?.['dataset']).toEqual({ uuid: DATASET, annotate: true, popName: 'sdk-node' })
         expect(bodies[0]).not.toHaveProperty('mediaCacheSeconds')
-        expect(bodies[1]?.['dataset']).toEqual({ uuid: DATASET })
+        expect(bodies[1]).not.toHaveProperty('dataset')
         expect(bodies[2]).not.toHaveProperty('dataset')
         expect(url.mediaId).toBe('v2.recorded')
     })

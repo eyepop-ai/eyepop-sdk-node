@@ -619,7 +619,7 @@ export interface ProcessParams {
      * over 128 bytes. A server that cannot honour it refuses the source with `PipelineCommandError`
      * `dataset_not_configured` (it keeps no dataset recordings, a cloud session's instance for one), `dataset_refused`
      * (the Dataset API will not take the caller's uploads to the dataset) or `dataset_unavailable` (worth retrying).
-     * An `assetUuid` source is accepted with it and records nothing new. A still image or a group records too, as one
+     * An `assetUuid` source cannot record, its media being a Dataset API asset already: `process` rejects it with `dataset` with `PipelineCommandError` `invalid_request` ("dataset cannot record an asset source: its media is a Dataset API asset already") before anything is sent; drop `dataset`. A still image or a group records too, as one
      * asset per image (`<mediaId>/<i>`, tagged `group_index:<i>` and `group_size:<n>`), in pipeline mode and with a
      * worker session's `loadFromGroup` from eyepop-worker v4.34.22, and with a worker session's multipart `uploadGroup`
      * and `uploadStreamGroup` from eyepop-worker 4.34.25, whose instance takes `dataset` on a multipart group. A session
