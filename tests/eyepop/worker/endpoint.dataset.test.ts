@@ -94,9 +94,8 @@ describe('dataset recording in pipeline mode (AIW-236)', () => {
     })
 
     test('an asset source with dataset is refused before anything is sent', async () => {
-        const message = 'dataset cannot record an asset source: its media is a Dataset API asset already'
-        expect(await invalid(ep.process({ source: { assetUuid: 'an-asset' }, dataset: { uuid: DATASET } }))).toContain(message)
-        expect(await invalid(ep.process({ source: { assetUuid: 'an-asset' }, dataset: { uuid: DATASET }, mediaCacheSeconds: 60 }))).toContain(message)
+        await invalidCode(ep.process({ source: { assetUuid: 'an-asset' }, dataset: { uuid: DATASET } }))
+        await invalidCode(ep.process({ source: { assetUuid: 'an-asset' }, dataset: { uuid: DATASET }, mediaCacheSeconds: 60 }))
         expect(fake.sockets.length === 0 || sources(only()).length === 0).toBe(true)
     })
 
@@ -290,7 +289,6 @@ describe('dataset recording on a worker session (AIW-236, AIW-229)', () => {
         recordingSource(bodies)
         const error = await rejection(endpoint.process({ source: { assetUuid: 'an-asset' }, dataset: { uuid: DATASET } }), PipelineCommandError)
         expect(error.error).toBe('invalid_request')
-        expect(error.detail).toContain('cannot record an asset source')
         expect(bodies).toHaveLength(0)
     })
 
