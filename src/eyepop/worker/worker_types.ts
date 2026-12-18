@@ -622,7 +622,10 @@ export interface ProcessParams {
      * An `assetUuid` source is accepted with it and records nothing new. A still image or a group records too, as one
      * asset per image (`<mediaId>/<i>`, tagged `group_index:<i>` and `group_size:<n>`), in pipeline mode and with a
      * worker session's `loadFromGroup` from eyepop-worker v4.34.22, and with a worker session's multipart `uploadGroup`
-     * and `uploadStreamGroup` from eyepop-worker 4.34.25, whose instance takes `dataset` on a multipart group. An older
+     * and `uploadStreamGroup` from eyepop-worker 4.34.25, whose instance takes `dataset` on a multipart group. A session
+     * records only on an on-premise instance started with dataset recording on (`eyepop instance init
+     * --dataset-recording on`), which uploads with its own key; a cloud session refuses every source with `dataset`
+     * (`dataset_not_configured`), so record through pipeline mode there. An older
      * server refuses a group with `dataset` itself, with `PipelineCommandError` `invalid_request`.
      */
     dataset?: DatasetRecording | undefined
