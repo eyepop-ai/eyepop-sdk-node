@@ -102,7 +102,9 @@ export interface DatasetTarget {
  * every mode, a uuid that does not parse, a bad `popName` and `mediaCacheSeconds` below 600. A group is not refused: pipeline mode and a session's
  * `loadFromGroup` record it from eyepop-worker v4.34.22 on, a session's multipart `uploadGroup` and `uploadStreamGroup`
  * with `dataset` from eyepop-worker 4.34.25 on (the instance takes `dataset` on a multipart group from then), and an
- * older server refuses it itself with `invalid_request`.
+ * older server refuses it itself with `invalid_request`. A session records only on an on-premise instance started
+ * with dataset recording on (`eyepop instance init --dataset-recording on`), which uploads with its own key; a cloud
+ * session refuses any source with `dataset` as `dataset_not_configured`, so record through pipeline mode there.
  * What a server cannot honour otherwise, such as a cloud session's instance without dataset recording,
  * it answers itself.
  */
