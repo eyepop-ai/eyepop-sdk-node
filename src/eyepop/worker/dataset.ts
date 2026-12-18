@@ -93,13 +93,13 @@ export interface DatasetRecordingStatus {
 
 /** What a job is, for what `dataset` it can take. */
 export interface DatasetTarget {
-    /** The source is a Dataset API asset, which is accepted with `dataset` and records nothing new. */
+    /** The source is a Dataset API asset, which cannot record: `dataset` on it is refused. */
     readonly asset: boolean
 }
 
 /**
  * Why `dataset` cannot be sent as given, or `null` when it can: what the servers refuse as `invalid_request` in
- * every mode, a uuid that does not parse, a bad `popName` and `mediaCacheSeconds` below 600. A group is not refused: pipeline mode and a session's
+ * every mode, `dataset` on an `assetUuid` source (its media is a Dataset API asset already), a uuid that does not parse, a bad `popName` and `mediaCacheSeconds` below 600. A group is not refused: pipeline mode and a session's
  * `loadFromGroup` record it from eyepop-worker v4.34.22 on, a session's multipart `uploadGroup` and `uploadStreamGroup`
  * with `dataset` from eyepop-worker 4.34.25 on (the instance takes `dataset` on a multipart group from then), and an
  * older server refuses it itself with `invalid_request`. A session records only on an on-premise instance started
@@ -137,8 +137,8 @@ export function datasetProblem(dataset: DatasetRecording, mediaCacheSeconds: num
         }
     }
     if (target.asset) {
-        // the server takes it and records nothing new for the dataset
-        return null
+        // the media is a Dataset API asset already; the pipeline API and the instance refuse it with invalid_request (eyepop-instance#890)
+        return 'dataset cannot record an asset source: its media is a Dataset API asset already'
     }
     if (mediaCacheSeconds !== undefined && mediaCacheSeconds < DATASET_MIN_MEDIA_CACHE_SECONDS) {
         return `mediaCacheSeconds ${mediaCacheSeconds} is below the ${DATASET_MIN_MEDIA_CACHE_SECONDS} a source with dataset needs to upload its chunks`
