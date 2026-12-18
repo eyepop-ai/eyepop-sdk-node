@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- **BoT-SORT tracker modes** (eyepop-instance#903). `TrackingComponent.trackerMode` and the `TrackerMode` enum (`SMALL_OR_CROWDED`, `LARGE_AND_SPARSE`) set every botsort setting for a kind of scene; a setting the component sets itself replaces the mode's. `validatePop` refuses an unknown mode and a mode with `tracker: deepsort`, as the worker does. Needs an eyepop-worker release after 4.34.27.
+
 ### Changed
 - Docs: a cloud worker session refuses a source with `dataset`, `uploadGroup` and `uploadStreamGroup` included, with `PipelineCommandError` `dataset_not_configured`; in the cloud record through pipeline mode. A worker session records a group only on an on-premise instance started with dataset recording on (`eyepop instance init --dataset-recording on`), with eyepop-worker 4.34.25 or later (AIW-231).
 
