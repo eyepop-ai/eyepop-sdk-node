@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [4.9.1] - 2026-12-18
+
 ### Changed
 - **An `assetUuid` source with `dataset` is refused in the client** (OPA-86, eyepop-instance#890): `process({ source: { assetUuid }, dataset })` now rejects with `PipelineCommandError` `invalid_request` ("dataset cannot record an asset source: its media is a Dataset API asset already") before anything is sent, instead of recording nothing; the pipeline API and the instance refuse it with `invalid_request` now too. **Client impact:** a call that passes `dataset` with an `assetUuid` source must drop it; an `assetUuid` source without `dataset` is unchanged.
 - Tests: the worker connect tests use `eyepop.image-contents:latest` instead of the retired `eyepop.vlm.preview`.
