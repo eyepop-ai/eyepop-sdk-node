@@ -81,7 +81,7 @@ Pass `pop` when creating the endpoint whenever possible. Use `endpoint.changePop
 
 Pipeline mode is the default and runs no worker session; `EYEPOP_ENV=production|local` picks its pipeline API. With `isPipelineMode: false` (or `EYEPOP_PIPELINE_MODE=false`) and no `sessionUuid`, the SDK creates compute sessions with `POST /v1/sessions?wait=true`.
 
-ModelLess CPU pops use the same constructor-pop path:
+Pass a Pop with an inference component the same way:
 
 ```typescript
 const endpoint = await EyePop.workerEndpoint({
@@ -89,7 +89,7 @@ const endpoint = await EyePop.workerEndpoint({
         components: [
             {
                 type: 'inference',
-                ability: 'eyepop.localize-objects:latest',
+                ability: 'eyepop.grounding-dino.detect:latest',
                 categoryName: 'objects',
                 params: {
                     prompts: [{ prompt: 'person' }],
@@ -164,7 +164,7 @@ curl -sS -X POST "https://compute.eyepop.ai/v1/deployments?wait=true" \
       "components": [
         {
           "type": "inference",
-          "ability": "eyepop.localize-objects:latest",
+          "ability": "eyepop.grounding-dino.detect:latest",
           "categoryName": "objects",
           "params": {
             "prompts": [{ "prompt": "person" }]
