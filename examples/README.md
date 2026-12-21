@@ -32,13 +32,13 @@ npx tsx examples/node/pop_demo.ts \
   --localPath examples/example.jpg
 ```
 
-To exercise a CPU ModelLess transient session (the worker session flow, which is deprecated):
+To exercise a transient worker session with a prompted detection pop (the worker session flow, which is deprecated):
 
 ```shell
 npm run demo:cpu-session
 ```
 
-This creates a transient session with a ModelLess pop, prompts for `person`, processes `examples/example.jpg`, prints the session and pipeline IDs, then deletes the transient session.
+This creates a transient session with an `eyepop.grounding-dino.detect` pop, prompts for `person`, processes `examples/example.jpg`, prints the session and pipeline IDs, then deletes the transient session.
 
 ## With Webpack
 

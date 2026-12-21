@@ -64,7 +64,7 @@ const { values } = parseArgs({
 })
 
 function printHelpAndExit() {
-    console.info(`CPU session demo (the worker session flow, which is deprecated)
+    console.info(`Detection session demo (a transient session with an eyepop.grounding-dino.detect pop; the worker session flow, which is deprecated)
 
 Usage:
   npm run demo:cpu-session -- --image examples/example.jpg --prompt person
@@ -80,7 +80,7 @@ Options:
       --minConfidence <n>     Minimum confidence for the summary. Default: 0.5
       --eyepopUrl <url>       Compute API URL. Default: EYEPOP_URL or https://compute.eyepop.ai
       --noCleanup             Leave the transient session running
-      --requireMatch          Exit non-zero if the ModelLess pop returns no objects
+      --requireMatch          Exit non-zero if the detection pop returns no objects
       --json                  Print the full prediction payload
 `)
     process.exit(0)

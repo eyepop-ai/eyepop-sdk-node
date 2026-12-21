@@ -75,11 +75,11 @@ jobs:
                     --gpu-expected-class person \
                     --gpu-min-objects 1 \
                     --gpu-min-confidence 0.5 \
-                    --cpu-image tests/test.jpg \
-                    --cpu-pop-file tests/fixtures/pops/grounding-dino-detect-person.json \
-                    --cpu-expected-class person \
-                    --cpu-min-objects 1 \
-                    --cpu-min-confidence 0.3 \
+                    --second-image tests/test.jpg \
+                    --second-pop-file tests/fixtures/pops/grounding-dino-detect-person.json \
+                    --second-expected-class person \
+                    --second-min-objects 1 \
+                    --second-min-confidence 0.3 \
                     --vlm-image tests/test.jpg \
                     --vlm-ability eyepop-ai-eyepop-basic.describe.image:latest \
                     --vlm-expected-class description \
@@ -106,7 +106,7 @@ jobs:
                         "- duration_seconds: \((.duration_seconds // "n/a")|tostring)",
                         if .scenarios then
                           (.scenarios[] |
-                            "- \(.scenario): ok=\((.ok // false)|tostring) session=\(.session_uuid_short // "n/a") pipeline=\(.pipeline_id // "n/a") upgraded_session=\(.upgraded_session_uuid_short // "n/a") upgraded_pipeline=\(.upgraded_pipeline_id // "n/a") preserved=\((.session_uuid_preserved // "n/a")|tostring) predictions=\((.prediction_count // "n/a")|tostring) matches=\((.matching_object_count // "n/a")|tostring) cleanup=\(.cleanup.result // "n/a")" ,
+                            "- \(.scenario): ok=\((.ok // false)|tostring) session=\(.session_uuid_short // "n/a") pipeline=\(.pipeline_id // "n/a") reconnected_session=\(.upgraded_session_uuid_short // "n/a") reconnected_pipeline=\(.upgraded_pipeline_id // "n/a") preserved=\((.session_uuid_preserved // "n/a")|tostring) predictions=\((.prediction_count // "n/a")|tostring) matches=\((.matching_object_count // "n/a")|tostring) cleanup=\(.cleanup.result // "n/a")" ,
                             if .error then "  - error: \(.error)" else empty end
                           )
                         else
