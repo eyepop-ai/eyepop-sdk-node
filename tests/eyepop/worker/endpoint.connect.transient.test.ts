@@ -36,7 +36,7 @@ describe('EyePopSdk endpoint module auth and connect for transient popId', () =>
         components: [
             {
                 type: PopComponentType.INFERENCE,
-                ability: 'eyepop.image-contents:latest',
+                ability: 'eyepop.vlm.image:latest',
                 categoryName: 'answer',
             },
         ],
@@ -1257,7 +1257,7 @@ describe('EyePopSdk endpoint module auth and connect for transient popId', () =>
             components: [
                 {
                     categoryName: 'answer',
-                    ability: 'eyepop.image-contents:latest',
+                    ability: 'eyepop.vlm.image:latest',
                     type: PopComponentType.INFERENCE,
                 },
             ],

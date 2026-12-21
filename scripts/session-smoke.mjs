@@ -98,7 +98,7 @@ function parseArgs(argv) {
         gpuMinObjects: process.env.EYEPOP_SMOKE_GPU_MIN_OBJECTS ? Number(process.env.EYEPOP_SMOKE_GPU_MIN_OBJECTS) : undefined,
         gpuMinConfidence: process.env.EYEPOP_SMOKE_GPU_MIN_CONFIDENCE ? Number(process.env.EYEPOP_SMOKE_GPU_MIN_CONFIDENCE) : undefined,
         cpuImage: process.env.EYEPOP_SMOKE_CPU_IMAGE || 'tests/test.jpg',
-        cpuPopFile: process.env.EYEPOP_SMOKE_CPU_POP_FILE || 'tests/fixtures/pops/localize-objects-modeless.json',
+        cpuPopFile: process.env.EYEPOP_SMOKE_CPU_POP_FILE || 'tests/fixtures/pops/grounding-dino-detect-person.json',
         cpuAbility: process.env.EYEPOP_SMOKE_CPU_ABILITY || '',
         cpuExpectedClass: process.env.EYEPOP_SMOKE_CPU_EXPECTED_CLASS || 'person',
         cpuMinObjects: Number(process.env.EYEPOP_SMOKE_CPU_MIN_OBJECTS || '1'),

@@ -89,7 +89,7 @@ const endpoint = await EyePop.workerEndpoint({
         components: [
             {
                 type: 'inference',
-                ability: 'eyepop.localize-objects:latest',
+                ability: 'eyepop.grounding-dino.detect:latest',
                 categoryName: 'objects',
                 params: {
                     prompts: [{ prompt: 'person' }],
@@ -164,7 +164,7 @@ curl -sS -X POST "https://compute.eyepop.ai/v1/deployments?wait=true" \
       "components": [
         {
           "type": "inference",
-          "ability": "eyepop.localize-objects:latest",
+          "ability": "eyepop.grounding-dino.detect:latest",
           "categoryName": "objects",
           "params": {
             "prompts": [{ "prompt": "person" }]

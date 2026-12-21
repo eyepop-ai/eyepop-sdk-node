@@ -27,10 +27,10 @@ node scripts/session-smoke.mjs \
   --gpu-min-objects 1 \
   --gpu-min-confidence 0.5 \
   --cpu-image tests/test.jpg \
-  --cpu-pop-file tests/fixtures/pops/localize-objects-modeless.json \
+  --cpu-pop-file tests/fixtures/pops/grounding-dino-detect-person.json \
   --cpu-expected-class person \
-  --cpu-min-objects 0 \
-  --cpu-min-confidence 0 \
+  --cpu-min-objects 1 \
+  --cpu-min-confidence 0.3 \
   --vlm-image tests/test.jpg \
   --vlm-ability eyepop-ai-eyepop-basic.describe.image:latest \
   --vlm-expected-class description \

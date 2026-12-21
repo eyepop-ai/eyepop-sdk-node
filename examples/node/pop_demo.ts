@@ -235,13 +235,14 @@ const POP_EXAMPLES = {
   "image-contents": { components: [{
     type: PopComponentType.INFERENCE,
     id: 1,
-    ability: 'eyepop.image-contents:latest',
+    ability: 'eyepop.vlm.image:latest',
   }]},
 
   "localize-objects": { components: [{
     type: PopComponentType.INFERENCE,
     id: 1,
-    ability: 'eyepop.localize-objects:latest',
+    ability: 'eyepop.grounding-dino.detect:latest',
+    params: { prompts: [{ prompt: "person" }] },
   }]},
 
   "depth": { components: [{

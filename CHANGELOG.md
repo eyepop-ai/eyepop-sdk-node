@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Changed
+- Tests: the SDK Integration workflow and `scripts/session-smoke.mjs` default CPU-slot pop is `tests/fixtures/pops/grounding-dino-detect-person.json` (`eyepop.grounding-dino.detect:latest`, prompt `person`) instead of the ModelLess `eyepop.localize-objects:latest`, which is served by the retiring component-api (VREE-371). The slot now asserts at least 1 `person` at confidence 0.3 or more. Docs and examples use `eyepop.grounding-dino.detect:latest` and `eyepop.vlm.image:latest` in place of `eyepop.localize-objects` and `eyepop.image-contents`.
+
 ## [4.9.1] - 2026-12-18
 
 ### Changed

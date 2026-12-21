@@ -9,7 +9,7 @@ const require = createRequire(import.meta.url)
 
 const DEFAULT_EYEPOP_URL = 'https://compute.eyepop.ai'
 const DEFAULT_IMAGE = 'examples/example.jpg'
-const DEFAULT_ABILITY = 'eyepop.localize-objects:latest'
+const DEFAULT_ABILITY = 'eyepop.grounding-dino.detect:latest'
 const DEFAULT_PROMPT = 'person'
 const DEFAULT_EXPECTED_CLASS = 'person'
 
@@ -74,7 +74,7 @@ Environment:
 
 Options:
   -i, --image <path>          Image to process. Default: ${DEFAULT_IMAGE}
-  -p, --prompt <text>         ModelLess prompt. Default: ${DEFAULT_PROMPT}
+  -p, --prompt <text>         Detection prompt. Default: ${DEFAULT_PROMPT}
   -a, --ability <alias>       Ability alias. Default: ${DEFAULT_ABILITY}
   -c, --expectedClass <name>  Class label to summarize. Default: ${DEFAULT_EXPECTED_CLASS}
       --minConfidence <n>     Minimum confidence for the summary. Default: 0.5
