@@ -21,6 +21,8 @@ Use npm workspaces (not pnpm/yarn). Install dependencies with `npm install`. Bef
   including other repos' CI on the shared `basic`/`pro` fixtures: manual use on a private account only, never in CI.
 - Publish is GitHub-Release-triggered and idempotent (skips any `name@version` already on npm). All three
   workspaces share one version with exact inter-pins — bump them in lockstep; `react-native-eyepop` has its own `release-it` path.
+- **Never release 5.0.0 or later from this repository**, prereleases included. Version 5 is the new SDK, `eyepop-ai/eyepop-sdk`.
+  `npm-publish.yml` and the `release-it` path refuse such a tag or workspace version (`scripts/refuse-version-5.mjs`).
 - The supported runtime floor is Node.js 18. CI validates Node.js 22 and the publish workflow uses Node.js 24.
 - `lefthook.yml` ships entirely commented out — **no hooks are configured**, so nothing auto-runs lint/tests
   locally even if a lefthook shim is installed in `.git/hooks`.

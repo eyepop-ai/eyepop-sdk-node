@@ -12,6 +12,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # Version 5 and later belong to the new SDK, https://github.com/eyepop-ai/eyepop-sdk.
+      - name: Refuse version 5 and later
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: node scripts/refuse-version-5.mjs "$RELEASE_TAG"
       - uses: actions/setup-node@v7
         with:
           node-version: 24
