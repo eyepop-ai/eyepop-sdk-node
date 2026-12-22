@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Changed
+- CI: the publish workflow refuses a release tag or workspace version of 5.0.0 or later. Version 5 and later come from [eyepop-sdk](https://github.com/eyepop-ai/eyepop-sdk).
 - Tests: the SDK Integration workflow and `scripts/session-smoke.mjs` default second-step pop (formerly the CPU slot) is `tests/fixtures/pops/grounding-dino-detect-person.json` (`eyepop.grounding-dino.detect:latest`, prompt `person`) instead of the ModelLess `eyepop.localize-objects:latest`, which is served by the retiring component-api (VREE-371). That step now asserts at least 1 `person` at confidence 0.3 or more. Docs and examples use `eyepop.grounding-dino.detect:latest` and `eyepop.vlm.image:latest` in place of `eyepop.localize-objects` and `eyepop.image-contents`.
 - Tests: the smoke scenarios `cpu-direct`, `cpu-then-gpu-upgrade` and `gpu-then-cpu-downgrade` are renamed `second-pop-direct`, `pop-change-second-gpu-second` and `pop-change-gpu-second`, and the `--cpu-*` flags and `EYEPOP_SMOKE_CPU_*` variables of `scripts/session-smoke.mjs` are now `--second-*` and `EYEPOP_SMOKE_SECOND_*`. CPU worker-session and CPU-to-GPU upgrade coverage is removed: it only existed for the ModelLess `eyepop.localize-objects` pop served by component-api, and no CPU ModelLess model remains, so both steps now run on GPU and the scenarios only cover a reconnect or pop change between two pops.
 
