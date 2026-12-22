@@ -13,10 +13,7 @@ const versions = [
     }),
 ]
 
-const refused = versions.filter(([, version]) => {
-    const major = /^v?(\d+)\./.exec(version)?.[1]
-    return major === undefined || Number(major) >= 5
-})
+const refused = versions.filter(([, version]) => !/^v?[0-4]\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/.test(version))
 
 for (const [name, version] of refused) {
     console.error(`${name} ${version || '(missing)'} cannot be released from this repository: it stays below 5.0.0. Version 5 and later come from eyepop-ai/eyepop-sdk.`)

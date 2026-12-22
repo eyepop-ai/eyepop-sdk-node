@@ -121,6 +121,9 @@
     ]
   },
   "release-it": {
+    "hooks": {
+      "after:bump": "node ../../scripts/refuse-version-5.mjs ${version}"
+    },
     "git": {
       "commitMessage": "chore: release ${version}",
       "tagName": "v${version}"
