@@ -46,7 +46,7 @@ describe('listing assets by their source', () => {
 })
 
 describe('a dataset recorded sources and their timelines', () => {
-    test('listDatasetSources', async () => {
+    test('listDatasetSources sends the grouping and dataset version', async () => {
         const { endpoint, request } = stubbedEndpoint([])
 
         await endpoint.listDatasetSources('dataset-1', SourceGrouping.source, 3)
