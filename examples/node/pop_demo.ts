@@ -239,8 +239,7 @@ const POP_EXAMPLES = {
     ability: 'eyepop.vlm.image:latest',
   }]},
 
-  // --pop key kept for compatibility; runs eyepop.grounding-dino.detect with the prompt "person"
-  "localize-objects": { components: [{
+  "grounding-dino": { components: [{
     type: PopComponentType.INFERENCE,
     id: 1,
     ability: 'eyepop.grounding-dino.detect:latest',
