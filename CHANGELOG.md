@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+- **A dataset's recorded sources and their timelines** (Dataset API, next release after 0.97.0). `DataEndpoint.listDatasetSources(datasetUuid, groupBy?, version?)` lists a dataset version's recorded streams (`SourceGrouping.stream`, the default) or sources (`SourceGrouping.source`) with their counts and the time they cover. `getDatasetTimeline(datasetUuid, { stream_id | source_id, from_ns, to_ns, clock, max_gap_ns, limit })` lays one stream's or source's chunks along one clock as spans, gaps, overlapped chunks and stills. `getDatasetTimelinePlaylist` answers the same timeline as an HLS VOD playlist, and `datasetTimelinePlaylistUrl` its absolute URL for a player such as hls.js, which sends the bearer token on the playlist and on every segment (`TimelineSegmentUrls.proxy`, the default) or plays Cloud Storage URLs signed for 10 minutes (`TimelineSegmentUrls.signed`). **Client impact:** additive; needs a Dataset API with these routes.
+- `listAssets` takes a tenth argument, `AssetSourceFilter`: `stream_id`, `source_id`, `captured_at_from_ns`, `captured_at_to_ns` and `tags` (`include_tag`), which the Dataset API filters assets by. `Asset` has `source_metadata` (`AssetSourceMetadata`), as the Dataset API answers it.
+
 ### Changed
 - CI: the publish workflow and `release-it` refuse a release tag or workspace version of 5.0.0 or later. Version 5 and later come from [eyepop-sdk](https://github.com/eyepop-ai/eyepop-sdk).
 - Tests: the SDK Integration workflow and `scripts/session-smoke.mjs` default second-step pop (formerly the CPU slot) is `tests/fixtures/pops/grounding-dino-detect-person.json` (`eyepop.grounding-dino.detect:latest`, prompt `person`) instead of the ModelLess `eyepop.localize-objects:latest`, which is served by the retiring component-api (VREE-371). That step now asserts at least 1 `person` at confidence 0.3 or more. Docs and examples use `eyepop.grounding-dino.detect:latest` and `eyepop.vlm.image:latest` in place of `eyepop.localize-objects` and `eyepop.image-contents`.
