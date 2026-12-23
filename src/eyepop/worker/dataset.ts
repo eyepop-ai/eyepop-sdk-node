@@ -21,15 +21,30 @@ export interface DatasetRecording {
      * pop share a label.
      */
     popName?: string | null | undefined
+    /**
+     * A stable id the caller picks for a camera or stream, the same across runs: at most 255 characters, no control
+     * characters. The recorded chunks carry it as the Dataset API's `source_metadata.stream_id`, so the dataset's
+     * sources view groups the runs of one camera as one stream. Without it, or empty, each run is a stream of its own.
+     */
+    streamId?: string | null | undefined
+    /**
+     * The stream's display name in the dataset's sources view: at most 255 characters, no control characters. Only
+     * together with `streamId`.
+     */
+    streamName?: string | null | undefined
 }
 
 /** The least `mediaCacheSeconds` a source with `dataset` may ask for; without one it records for 3600 s. */
 export const DATASET_MIN_MEDIA_CACHE_SECONDS = 600
 /** The longest `dataset.popName`, in bytes. */
 export const DATASET_MAX_POP_NAME_BYTES = 128
+/** The longest `dataset.streamId` and `dataset.streamName`, in characters. */
+export const DATASET_MAX_STREAM_CHARS = 255
 
 // The Dataset API's grammar for the tag of pop:<popName>, as the pipeline API checks it.
 const POP_NAME = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/
+// A control character, Unicode's Cc: C0, DEL and C1, which streamId and streamName may not hold.
+const CONTROL = /\p{Cc}/u
 // The forms of a uuid the pipeline API parses: hyphenated, bare hex, braced or as a urn.
 const HYPHENATED = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
 // Go's uuid.Parse takes the urn prefix in any case, and of the 38-character form checks only the uuid between its
@@ -99,7 +114,7 @@ export interface DatasetTarget {
 
 /**
  * Why `dataset` cannot be sent as given, or `null` when it can: what the servers refuse as `invalid_request` in
- * every mode, `dataset` on an `assetUuid` source (its media is a Dataset API asset already), a uuid that does not parse, a bad `popName` and `mediaCacheSeconds` below 600. A group is not refused: pipeline mode and a session's
+ * every mode, `dataset` on an `assetUuid` source (its media is a Dataset API asset already), a uuid that does not parse, a bad `popName`, `streamId` or `streamName` (or a `streamName` without a `streamId`) and `mediaCacheSeconds` below 600. A group is not refused: pipeline mode and a session's
  * `loadFromGroup` record it from eyepop-worker v4.34.22 on, a session's multipart `uploadGroup` and `uploadStreamGroup`
  * with `dataset` from eyepop-worker 4.34.25 on (the instance takes `dataset` on a multipart group from then), and an
  * older server refuses it itself with `invalid_request`. A session records only on an on-premise instance started
@@ -114,8 +129,8 @@ export function datasetProblem(dataset: DatasetRecording, mediaCacheSeconds: num
     }
     for (const [member, value] of Object.entries(dataset)) {
         // a member whose value is undefined never reaches the server, as JSON.stringify drops it
-        if (value !== undefined && member !== 'uuid' && member !== 'annotate' && member !== 'popName') {
-            return `dataset has a member ${JSON.stringify(member)}; it takes uuid, annotate and popName`
+        if (value !== undefined && !MEMBERS.includes(member)) {
+            return `dataset has a member ${JSON.stringify(member)}; it takes uuid, annotate, popName, streamId and streamName`
         }
     }
     if (typeof dataset.uuid !== 'string' || !UUID.test(dataset.uuid)) {
@@ -136,12 +151,46 @@ export function datasetProblem(dataset: DatasetRecording, mediaCacheSeconds: num
             return "dataset.popName must start with a letter or digit and hold only letters, digits, '.', '_', '+' and '-'"
         }
     }
+    for (const member of ['streamId', 'streamName'] as const) {
+        const problem = streamTextProblem(member, dataset[member])
+        if (problem !== null) {
+            return problem
+        }
+    }
+    if (isSet(dataset.streamName) && !isSet(dataset.streamId)) {
+        return 'dataset.streamName needs a dataset.streamId'
+    }
     if (target.asset) {
         // the media is a Dataset API asset already; the pipeline API and the instance refuse it with invalid_request (eyepop-instance#890)
         return 'dataset cannot record an asset source: its media is a Dataset API asset already'
     }
     if (mediaCacheSeconds !== undefined && mediaCacheSeconds < DATASET_MIN_MEDIA_CACHE_SECONDS) {
         return `mediaCacheSeconds ${mediaCacheSeconds} is below the ${DATASET_MIN_MEDIA_CACHE_SECONDS} a source with dataset needs to upload its chunks`
+    }
+    return null
+}
+
+// The members dataset takes; any other is refused, as the servers decode it strictly.
+const MEMBERS: readonly string[] = Object.freeze(['uuid', 'annotate', 'popName', 'streamId', 'streamName'])
+
+// A string member that is sent: present and not empty. null and '' are unset.
+function isSet(value: unknown): value is string {
+    return typeof value === 'string' && value !== ''
+}
+
+function streamTextProblem(member: 'streamId' | 'streamName', value: unknown): string | null {
+    if (value === undefined || value === null) {
+        return null
+    }
+    if (typeof value !== 'string') {
+        return `dataset.${member} must be a string`
+    }
+    // characters as code points, so a character outside the BMP counts once
+    if (Array.from(value).length > DATASET_MAX_STREAM_CHARS) {
+        return `dataset.${member} is longer than ${DATASET_MAX_STREAM_CHARS} characters`
+    }
+    if (CONTROL.test(value)) {
+        return `dataset.${member} must not hold control characters`
     }
     return null
 }
@@ -178,6 +227,8 @@ export function datasetMember(dataset: DatasetRecording): Record<string, unknown
     return {
         uuid: dataset.uuid,
         ...(dataset.annotate !== undefined && dataset.annotate !== null ? { annotate: dataset.annotate } : {}),
-        ...(typeof dataset.popName === 'string' && dataset.popName !== '' ? { popName: dataset.popName } : {}),
+        ...(isSet(dataset.popName) ? { popName: dataset.popName } : {}),
+        ...(isSet(dataset.streamId) ? { streamId: dataset.streamId } : {}),
+        ...(isSet(dataset.streamId) && isSet(dataset.streamName) ? { streamName: dataset.streamName } : {}),
     }
 }
