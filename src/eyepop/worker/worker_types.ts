@@ -293,15 +293,30 @@ export enum Tracker {
 }
 
 /**
+ * Every botsort setting for a kind of scene. SMALL_OR_CROWDED suits many
+ * objects a frame or small objects, and matches by appearance when
+ * `reidModel` is set; LARGE_AND_SPARSE suits a few large objects, such as
+ * vehicles close to the camera.
+ */
+export enum TrackerMode {
+    SMALL_OR_CROWDED = 'small_or_crowded',
+    LARGE_AND_SPARSE = 'large_and_sparse',
+}
+
+/**
  * Tracks the objects of the component it forwards from. `tracker` picks the
  * worker's tracker. Each tracker takes only its own settings, plus the shared
  * `reidModel`, `reidModelUuid`, `maxAgeSeconds` and `agnostic`; the worker
  * refuses a Pop that sets the other tracker's. Unset, the tracker is the one
  * whose own settings the component sets, and deepsort when it sets neither's.
  * The botsort settings are at the end.
+ *
+ * `trackerMode` sets every botsort setting for a kind of scene and makes the
+ * tracker botsort; a setting the component sets itself replaces the mode's.
  */
 export interface TrackingComponent extends BaseComponent {
     tracker?: Tracker
+    trackerMode?: TrackerMode
     reidModelUuid?: string
     reidModel?: string
     maxAgeSeconds?: number
@@ -461,6 +476,16 @@ function validateForwards(components: PopComponent[] | undefined): void {
             // the worker refuses an unknown tracker as an invalid Pop; it takes the name in any case
             if (tracker !== undefined && !(Object.values(Tracker) as string[]).includes(String(tracker).toLowerCase())) {
                 throw new Error(`tracker must be one of ${Object.values(Tracker).join(', ')}`)
+            }
+            const mode = (component as TrackingComponent).trackerMode
+            // the worker refuses an unknown mode, and a mode with deepsort, as an invalid Pop; it takes the name in any case
+            if (mode !== undefined) {
+                if (!(Object.values(TrackerMode) as string[]).includes(String(mode).toLowerCase())) {
+                    throw new Error(`trackerMode must be one of ${Object.values(TrackerMode).join(', ')}`)
+                }
+                if (tracker !== undefined && String(tracker).toLowerCase() === Tracker.DEEPSORT) {
+                    throw new Error('trackerMode is a botsort mode; tracker deepsort does not take it')
+                }
             }
             const horizon = (component as TrackingComponent).predictionHorizonSeconds
             // the worker refuses a negative horizon as an invalid Pop

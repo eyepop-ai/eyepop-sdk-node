@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- **BoT-SORT tracker modes** (eyepop-instance#903). `TrackingComponent.trackerMode` and the `TrackerMode` enum (`SMALL_OR_CROWDED`, `LARGE_AND_SPARSE`) set every botsort setting for a kind of scene; a setting the component sets itself replaces the mode's. `validatePop` refuses an unknown mode and a mode with `tracker: deepsort`, as the worker does. Needs an eyepop-worker release after 4.34.27.
+
 ## [4.10.0] - 2026-12-23
 
 ### Added
