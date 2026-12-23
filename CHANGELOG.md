@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [4.10.0] - 2026-12-23
+
 ### Added
 - **A dataset's recorded sources and their timelines** (Dataset API, next release after 0.97.0). `DataEndpoint.listDatasetSources(datasetUuid, groupBy?, version?)` lists a dataset version's recorded streams (`SourceGrouping.stream`, the default) or sources (`SourceGrouping.source`) with their counts and the time they cover. `getDatasetTimeline(datasetUuid, { stream_id | source_id, from_ns, to_ns, clock, max_gap_ns, limit })` lays one stream's or source's chunks along one clock as spans, gaps, overlapped chunks and stills. `getDatasetTimelinePlaylist` answers the same timeline as an HLS VOD playlist, and `datasetTimelinePlaylistUrl` its absolute URL for a player such as hls.js, which sends the bearer token on the playlist and on every segment (`TimelineSegmentUrls.proxy`, the default) or plays Cloud Storage URLs signed for 10 minutes (`TimelineSegmentUrls.signed`). **Client impact:** additive; needs a Dataset API with these routes.
 - `listAssets` takes a tenth argument, `AssetSourceFilter`: `stream_id`, `source_id`, `captured_at_from_ns`, `captured_at_to_ns` and `tags` (`include_tag`), which the Dataset API filters assets by. `Asset` has `source_metadata` (`AssetSourceMetadata`), as the Dataset API answers it.
