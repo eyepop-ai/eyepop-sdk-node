@@ -68,7 +68,22 @@ Never ship an API key in client code. Connect on a trusted backend, call `endpoi
 
 An [on-premise instance](https://docs.eyepop.ai/developer-documentation/cli/on-premise) serves the EyePop runtime on your own machine. **Local mode** points the SDK at `http://127.0.0.1:8080` instead of the cloud and needs no account credentials — the instance is already registered to your account, and reaching the loopback port is what authorizes the client. An `EYEPOP_API_KEY` in the environment is still sent if it is set; unset it to connect anonymously.
 
-The instance serves one Pop, chosen when it is set up with `eyepop instance init` and changed with `eyepop instance set`, so you do not pass one from the SDK:
+Whether you pass a `pop` depends on how the instance was set up; `eyepop instance status` shows it.
+
+**Without a boot Pop**, set up with `eyepop instance init` and neither `--pop` nor `--ability` (EyePop CLI 0.33.0 or later): pass your Pop, as you would in the cloud. The endpoint runs it on a pipeline of its own and stops it when it disconnects. Endpoints with different Pops run side by side:
+
+```typescript
+import { EyePop, PopComponentType } from '@eyepop.ai/eyepop'
+
+const endpoint = await EyePop.workerEndpoint({
+    isLocalMode: true,
+    pop: { components: [{ type: PopComponentType.INFERENCE, ability: 'eyepop.person:latest' }] },
+}).connect()
+```
+
+The first endpoint with a new model waits while the instance downloads it.
+
+**With a boot Pop**, chosen with `eyepop instance init --pop` or `--ability` and changed with `eyepop instance set`: every endpoint shares that Pop, so do not pass one:
 
 ```typescript
 import { EyePop } from '@eyepop.ai/eyepop'
@@ -80,7 +95,7 @@ const endpoint = await EyePop.workerEndpoint({
 
 `EYEPOP_LOCAL_MODE=true` in the environment selects it without the option. An instance serves worker sessions, not a pipeline API, so local mode turns pipeline mode off unless you ask for it. It always uses port `8080`, so leave the instance on its default port when Node clients connect to it. To reach a local pipeline API instead, on `http://127.0.0.1:9002` or `EYEPOP_URL` when set, pass `isPipelineMode: true` (or `EYEPOP_PIPELINE_MODE=true`), a `pipelineApiUrl`, or `EYEPOP_ENV=local`. Without local mode, `EYEPOP_ENV=local` picks `http://127.0.0.1:9002` too.
 
-The endpoint runs on the instance's own pipeline and leaves it running when it disconnects. Disconnect in a `finally`, and reuse one connected endpoint for many images rather than connecting for each.
+With a boot Pop, the endpoint runs on the instance's own pipeline and leaves it running when it disconnects. Either way, disconnect in a `finally`, and reuse one connected endpoint for many images rather than connecting for each.
 
 ### Next steps
 

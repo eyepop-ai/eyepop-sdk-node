@@ -232,16 +232,19 @@ const POP_EXAMPLES = {
     }
   }]},
 
+  // --pop key kept for compatibility; runs eyepop.vlm.image (image description)
   "image-contents": { components: [{
     type: PopComponentType.INFERENCE,
     id: 1,
-    ability: 'eyepop.image-contents:latest',
+    ability: 'eyepop.vlm.image:latest',
   }]},
 
+  // --pop key kept for compatibility; runs eyepop.grounding-dino.detect with the prompt "person"
   "localize-objects": { components: [{
     type: PopComponentType.INFERENCE,
     id: 1,
-    ability: 'eyepop.localize-objects:latest',
+    ability: 'eyepop.grounding-dino.detect:latest',
+    params: { prompts: [{ prompt: "person" }] },
   }]},
 
   "depth": { components: [{

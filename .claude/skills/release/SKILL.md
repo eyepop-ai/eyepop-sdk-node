@@ -25,6 +25,9 @@ git diff --stat $(gh release view --json tagName --jq .tagName) origin/main -- s
 Only `src/` changes reach consumers. Docs, examples, CI, and `.claude/` do not justify a release at all.
 Fixes only → patch. New exported types or APIs → minor.
 
+Never pick 5.0.0 or later, prereleases included: version 5 is the new SDK, `eyepop-ai/eyepop-sdk`, and the publish
+workflow refuses it. If a change seems to need a new major version, ask the user first.
+
 ## 2. Merge what is going out
 
 `main` requires 1 approving review and GitHub forbids approving your own PR. `enforce_admins` is `false`, so

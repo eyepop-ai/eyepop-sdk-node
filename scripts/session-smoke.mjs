@@ -28,12 +28,12 @@ Target:
                               default ./src/eyepop/dist/eyepop.index.js)
 
 Scenarios:
-  --scenario <name>           gpu-direct, cpu-direct, vlm-direct, cpu-then-gpu-upgrade,
-                              gpu-then-cpu-downgrade, legacy-change-pop, or all-transient
+  --scenario <name>           gpu-direct, second-pop-direct, vlm-direct, pop-change-second-gpu-second,
+                              pop-change-gpu-second, legacy-change-pop, or all-transient
                               (EYEPOP_SMOKE_SCENARIO, default gpu-direct)
-  --{gpu,cpu,vlm}-image <path>, --{gpu,cpu,vlm}-pop-file <path>, --{gpu,cpu,vlm}-ability <alias>,
-  --{gpu,cpu,vlm}-expected-class <class>, --{gpu,cpu,vlm}-min-objects <n>,
-  --{gpu,cpu,vlm}-min-confidence <0-1>, --vlm-min-texts <n>
+  --{gpu,second,vlm}-image <path>, --{gpu,second,vlm}-pop-file <path>, --{gpu,second,vlm}-ability <alias>,
+  --{gpu,second,vlm}-expected-class <class>, --{gpu,second,vlm}-min-objects <n>,
+  --{gpu,second,vlm}-min-confidence <0-1>, --vlm-min-texts <n>
                               what each step runs and must return
   --image, --pop-file, --ability, --expected-class, --min-objects, --min-confidence
                               defaults for the GPU step
@@ -97,12 +97,12 @@ function parseArgs(argv) {
         gpuExpectedClass: process.env.EYEPOP_SMOKE_GPU_EXPECTED_CLASS || '',
         gpuMinObjects: process.env.EYEPOP_SMOKE_GPU_MIN_OBJECTS ? Number(process.env.EYEPOP_SMOKE_GPU_MIN_OBJECTS) : undefined,
         gpuMinConfidence: process.env.EYEPOP_SMOKE_GPU_MIN_CONFIDENCE ? Number(process.env.EYEPOP_SMOKE_GPU_MIN_CONFIDENCE) : undefined,
-        cpuImage: process.env.EYEPOP_SMOKE_CPU_IMAGE || 'tests/test.jpg',
-        cpuPopFile: process.env.EYEPOP_SMOKE_CPU_POP_FILE || 'tests/fixtures/pops/localize-objects-modeless.json',
-        cpuAbility: process.env.EYEPOP_SMOKE_CPU_ABILITY || '',
-        cpuExpectedClass: process.env.EYEPOP_SMOKE_CPU_EXPECTED_CLASS || 'person',
-        cpuMinObjects: Number(process.env.EYEPOP_SMOKE_CPU_MIN_OBJECTS || '1'),
-        cpuMinConfidence: Number(process.env.EYEPOP_SMOKE_CPU_MIN_CONFIDENCE || '0'),
+        secondImage: process.env.EYEPOP_SMOKE_SECOND_IMAGE || 'tests/test.jpg',
+        secondPopFile: process.env.EYEPOP_SMOKE_SECOND_POP_FILE || 'tests/fixtures/pops/grounding-dino-detect-person.json',
+        secondAbility: process.env.EYEPOP_SMOKE_SECOND_ABILITY || '',
+        secondExpectedClass: process.env.EYEPOP_SMOKE_SECOND_EXPECTED_CLASS || 'person',
+        secondMinObjects: Number(process.env.EYEPOP_SMOKE_SECOND_MIN_OBJECTS || '1'),
+        secondMinConfidence: Number(process.env.EYEPOP_SMOKE_SECOND_MIN_CONFIDENCE || '0'),
         vlmImage: process.env.EYEPOP_SMOKE_VLM_IMAGE || 'tests/test.jpg',
         vlmPopFile: process.env.EYEPOP_SMOKE_VLM_POP_FILE || '',
         vlmAbility: process.env.EYEPOP_SMOKE_VLM_ABILITY || 'eyepop-ai-eyepop-basic.describe.image:latest',
@@ -181,23 +181,23 @@ function parseArgs(argv) {
             case '--gpu-min-confidence':
                 args.gpuMinConfidence = Number(next())
                 break
-            case '--cpu-image':
-                args.cpuImage = next()
+            case '--second-image':
+                args.secondImage = next()
                 break
-            case '--cpu-pop-file':
-                args.cpuPopFile = next()
+            case '--second-pop-file':
+                args.secondPopFile = next()
                 break
-            case '--cpu-ability':
-                args.cpuAbility = next()
+            case '--second-ability':
+                args.secondAbility = next()
                 break
-            case '--cpu-expected-class':
-                args.cpuExpectedClass = next()
+            case '--second-expected-class':
+                args.secondExpectedClass = next()
                 break
-            case '--cpu-min-objects':
-                args.cpuMinObjects = Number(next())
+            case '--second-min-objects':
+                args.secondMinObjects = Number(next())
                 break
-            case '--cpu-min-confidence':
-                args.cpuMinConfidence = Number(next())
+            case '--second-min-confidence':
+                args.secondMinConfidence = Number(next())
                 break
             case '--vlm-image':
                 args.vlmImage = next()
@@ -334,14 +334,17 @@ function scenarioDefinitions(args) {
         minConfidence: Number.isFinite(args.gpuMinConfidence) ? args.gpuMinConfidence : args.minConfidence,
         minTexts: 0,
     }
-    const cpuStep = {
-        name: 'cpu-inference',
-        popFile: args.cpuPopFile,
-        ability: args.cpuAbility,
-        expectedClass: args.cpuExpectedClass,
-        image: args.cpuImage,
-        minObjects: args.cpuMinObjects,
-        minConfidence: args.cpuMinConfidence,
+    // The second step used to be a CPU ModelLess pop (eyepop.localize-objects), which let the cpu-to-gpu
+    // scenarios prove a CPU-to-GPU upgrade. No CPU ModelLess model remains (component-api is retired, VREE-371),
+    // so both steps now run on GPU and these scenarios only cover a reconnect or pop change between two pops.
+    const secondStep = {
+        name: 'second-pop-inference',
+        popFile: args.secondPopFile,
+        ability: args.secondAbility,
+        expectedClass: args.secondExpectedClass,
+        image: args.secondImage,
+        minObjects: args.secondMinObjects,
+        minConfidence: args.secondMinConfidence,
         minTexts: 0,
     }
 
@@ -363,9 +366,9 @@ function scenarioDefinitions(args) {
             steps: [gpuStep],
         },
         {
-            name: 'cpu-direct',
+            name: 'second-pop-direct',
             startMode: 'constructor-pop',
-            steps: [cpuStep],
+            steps: [secondStep],
         },
         {
             name: 'vlm-direct',
@@ -373,14 +376,14 @@ function scenarioDefinitions(args) {
             steps: [vlmStep],
         },
         {
-            name: 'cpu-then-gpu-upgrade',
+            name: 'pop-change-second-gpu-second',
             startMode: 'reconnect-per-step',
-            steps: [cpuStep, gpuStep, cpuStep],
+            steps: [secondStep, gpuStep, secondStep],
         },
         {
-            name: 'gpu-then-cpu-downgrade',
+            name: 'pop-change-gpu-second',
             startMode: 'reconnect-per-step',
-            steps: [gpuStep, cpuStep],
+            steps: [gpuStep, secondStep],
         },
         {
             name: 'legacy-change-pop',

@@ -140,7 +140,7 @@ const endpoint = await EyePop.workerEndpoint({
         components: [
             {
                 type: PopComponentType.INFERENCE,
-                ability: 'eyepop.localize-objects:latest',
+                ability: 'eyepop.grounding-dino.detect:latest',
                 categoryName: 'objects',
                 params: { prompts: [{ prompt: 'person' }] },
             },

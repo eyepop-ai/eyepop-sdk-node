@@ -9,6 +9,12 @@ import {
     AnnotationInclusionMode,
     ArtifactType,
     Asset,
+    AssetSourceFilter,
+    DatasetSourceGroup,
+    DatasetTimeline,
+    DatasetTimelineQuery,
+    SourceGrouping,
+    TimelineSegmentUrls,
     AssetImport,
     AssetInclusionMode,
     AssetUrlType,
@@ -960,6 +966,7 @@ export class DataEndpoint extends Endpoint<DataEndpoint> {
         include_partitions?: string[],
         include_auto_annotates?: AutoAnnotate[],
         include_sources?: string[],
+        source?: AssetSourceFilter,
     ): Promise<Asset[]> {
         const params = new URLSearchParams()
         params.set('dataset_uuid', dataset_uuid)
@@ -971,9 +978,64 @@ export class DataEndpoint extends Endpoint<DataEndpoint> {
         for (const a of include_auto_annotates ?? []) params.append('include_auto_annotate', a)
         for (const s of include_sources ?? []) params.append('include_source', s)
         if (top_k != null) params.set('top_k', String(top_k))
+        if (source?.stream_id != null) params.set('stream_id', source.stream_id)
+        if (source?.source_id != null) params.set('source_id', source.source_id)
+        if (source?.captured_at_from_ns != null) params.set('captured_at_from_ns', String(source.captured_at_from_ns))
+        if (source?.captured_at_to_ns != null) params.set('captured_at_to_ns', String(source.captured_at_to_ns))
+        for (const t of source?.tags ?? []) params.append('include_tag', t)
         return this.request(`/assets?${params.toString()}`, {
             method: 'GET',
         })
+    }
+
+    /**
+     * The recorded streams, or sources, of a dataset version (its modifiable one by default), with their counts and the
+     * time they cover; the latest capture first. Assets without a `stream_id` or `source_id` are not listed.
+     */
+    async listDatasetSources(dataset_uuid: string, group_by?: SourceGrouping, dataset_version?: number): Promise<DatasetSourceGroup[]> {
+        const params = new URLSearchParams()
+        if (dataset_version != null) params.set('dataset_version', String(dataset_version))
+        if (group_by != null) params.set('group_by', group_by)
+        const query = params.toString()
+        return this.request(`/datasets/${encodeURIComponent(dataset_uuid)}/sources${query ? `?${query}` : ''}`, {
+            method: 'GET',
+        })
+    }
+
+    /**
+     * One stream's or source's assets along one clock: chunks joined into spans, the gaps between them, chunks recorded
+     * twice set aside, images as stills. Give `stream_id` or `source_id`.
+     */
+    async getDatasetTimeline(dataset_uuid: string, query: DatasetTimelineQuery): Promise<DatasetTimeline> {
+        return this.request(`/datasets/${encodeURIComponent(dataset_uuid)}/timeline?${timelineParams(query).toString()}`, {
+            method: 'GET',
+        })
+    }
+
+    /**
+     * The timeline's MPEG-TS chunks as an HLS VOD playlist (`#EXT-X-DISCONTINUITY` at gaps and changes of source,
+     * `#EXT-X-PROGRAM-DATE-TIME` on a capture-time clock). With `segment_urls` `proxy`, the default, the segments are
+     * relative URLs of this API's asset download, fetched with the bearer token; resolve them against
+     * `datasetTimelinePlaylistUrl`. With `signed`, Cloud Storage URLs good for 10 minutes.
+     */
+    async getDatasetTimelinePlaylist(dataset_uuid: string, query: DatasetTimelineQuery, segment_urls?: TimelineSegmentUrls): Promise<string> {
+        const params = timelineParams(query)
+        if (segment_urls != null) params.set('segment_urls', segment_urls)
+        const body = await this.request(`/datasets/${encodeURIComponent(dataset_uuid)}/timeline.m3u8?${params.toString()}`, {
+            method: 'GET',
+        })
+        return typeof body === 'string' ? body : await (body as Blob).text()
+    }
+
+    /**
+     * The absolute URL of the timeline's playlist, for a player that loads it itself, such as hls.js: with `proxy`
+     * segments it must send `Authorization: Bearer <session().accessToken>` on the playlist and on every segment.
+     */
+    async datasetTimelinePlaylistUrl(dataset_uuid: string, query: DatasetTimelineQuery, segment_urls?: TimelineSegmentUrls): Promise<string> {
+        const params = timelineParams(query)
+        if (segment_urls != null) params.set('segment_urls', segment_urls)
+        const baseUrl = getBaseUrl(await this.session(), DataApiType.dataset)
+        return urljoin(baseUrl, `/datasets/${encodeURIComponent(dataset_uuid)}/timeline.m3u8?${params.toString()}`)
     }
 
     /**
@@ -1590,5 +1652,14 @@ function pageParams(options: { status?: string; limit?: number; offset?: number 
     if (options.status != null) params.set('status', options.status)
     if (options.limit != null) params.set('limit', String(options.limit))
     if (options.offset != null) params.set('offset', String(options.offset))
+    return params
+}
+
+/** A timeline query as the timeline routes take it: only the members given. */
+function timelineParams(query: DatasetTimelineQuery): URLSearchParams {
+    const params = new URLSearchParams()
+    for (const [key, value] of Object.entries(query)) {
+        if (value !== undefined && value !== null) params.set(key, String(value))
+    }
     return params
 }

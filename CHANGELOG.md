@@ -5,7 +5,22 @@
 ### Added
 - **BoT-SORT tracker modes** (eyepop-instance#903). `TrackingComponent.trackerMode` and the `TrackerMode` enum (`SMALL_OR_CROWDED`, `LARGE_AND_SPARSE`) set every botsort setting for a kind of scene; a setting the component sets itself replaces the mode's. `validatePop` refuses an unknown mode and a mode with `tracker: deepsort`, as the worker does. Needs an eyepop-worker release after 4.34.27.
 
+## [4.10.0] - 2026-12-23
+
+### Added
+- **A dataset's recorded sources and their timelines** (Dataset API, next release after 0.97.0). `DataEndpoint.listDatasetSources(datasetUuid, groupBy?, version?)` lists a dataset version's recorded streams (`SourceGrouping.stream`, the default) or sources (`SourceGrouping.source`) with their counts and the time they cover. `getDatasetTimeline(datasetUuid, { stream_id | source_id, from_ns, to_ns, clock, max_gap_ns, limit })` lays one stream's or source's chunks along one clock as spans, gaps, overlapped chunks and stills. `getDatasetTimelinePlaylist` answers the same timeline as an HLS VOD playlist, and `datasetTimelinePlaylistUrl` its absolute URL for a player such as hls.js, which sends the bearer token on the playlist and on every segment (`TimelineSegmentUrls.proxy`, the default) or plays Cloud Storage URLs signed for 10 minutes (`TimelineSegmentUrls.signed`). **Client impact:** additive; needs a Dataset API with these routes.
+- `listAssets` takes a tenth argument, `AssetSourceFilter`: `stream_id`, `source_id`, `captured_at_from_ns`, `captured_at_to_ns` and `tags` (`include_tag`), which the Dataset API filters assets by. `Asset` has `source_metadata` (`AssetSourceMetadata`), as the Dataset API answers it.
+
 ### Changed
+- CI: the publish workflow and `release-it` refuse a release tag or workspace version of 5.0.0 or later. Version 5 and later come from [eyepop-sdk](https://github.com/eyepop-ai/eyepop-sdk).
+- Tests: the SDK Integration workflow and `scripts/session-smoke.mjs` default second-step pop (formerly the CPU slot) is `tests/fixtures/pops/grounding-dino-detect-person.json` (`eyepop.grounding-dino.detect:latest`, prompt `person`) instead of the ModelLess `eyepop.localize-objects:latest`, which is served by the retiring component-api (VREE-371). That step now asserts at least 1 `person` at confidence 0.3 or more. Docs and examples use `eyepop.grounding-dino.detect:latest` and `eyepop.vlm.image:latest` in place of `eyepop.localize-objects` and `eyepop.image-contents`.
+- Tests: the smoke scenarios `cpu-direct`, `cpu-then-gpu-upgrade` and `gpu-then-cpu-downgrade` are renamed `second-pop-direct`, `pop-change-second-gpu-second` and `pop-change-gpu-second`, and the `--cpu-*` flags and `EYEPOP_SMOKE_CPU_*` variables of `scripts/session-smoke.mjs` are now `--second-*` and `EYEPOP_SMOKE_SECOND_*`. CPU worker-session and CPU-to-GPU upgrade coverage is removed: it only existed for the ModelLess `eyepop.localize-objects` pop served by component-api, and no CPU ModelLess model remains, so both steps now run on GPU and the scenarios only cover a reconnect or pop change between two pops.
+
+## [4.9.1] - 2026-12-18
+
+### Changed
+- **An `assetUuid` source with `dataset` is refused in the client** (OPA-86, eyepop-instance#890): `process({ source: { assetUuid }, dataset })` now rejects with `PipelineCommandError` `invalid_request` ("dataset cannot record an asset source: its media is a Dataset API asset already") before anything is sent, instead of recording nothing; the pipeline API and the instance refuse it with `invalid_request` now too. **Client impact:** a call that passes `dataset` with an `assetUuid` source must drop it; an `assetUuid` source without `dataset` is unchanged.
+- Tests: the worker connect tests use `eyepop.image-contents:latest` instead of the retired `eyepop.vlm.preview`.
 - Docs: a cloud worker session refuses a source with `dataset`, `uploadGroup` and `uploadStreamGroup` included, with `PipelineCommandError` `dataset_not_configured`; in the cloud record through pipeline mode. A worker session records a group only on an on-premise instance started with dataset recording on (`eyepop instance init --dataset-recording on`), with eyepop-worker 4.34.25 or later (AIW-231).
 
 ## [4.9.0] - 2026-12-17

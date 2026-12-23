@@ -267,6 +267,155 @@ export interface Asset {
     model_relevance?: number
     annotations: Annotation[]
     rois: Roi[]
+    /** Where the asset came from, e.g. the chunk of a source recorded into the dataset; absent for an upload without it. */
+    source_metadata?: AssetSourceMetadata
+}
+
+/**
+ * Where an asset came from, as its writer gave it. A source recorded into a dataset (`ProcessParams.dataset`) writes one
+ * asset per ~60 s MPEG-TS chunk with `origin` `pipeline`.
+ */
+export interface AssetSourceMetadata {
+    /** What wrote the asset, `pipeline` for a recorded source. */
+    origin: string
+    /** The stream: a camera, the same across runs. */
+    stream_id?: string | null
+    stream_name?: string | null
+    /** The source: one run of a stream. */
+    source_id?: string | null
+    media_id?: string | null
+    /** The chunk's first frame's media time, in ns. */
+    timestamp_ns?: number | null
+    /** The chunk's first frame's wall-clock capture time, in ns since the epoch, when the source has one. */
+    captured_at_ns?: number | null
+    /** The chunk's media duration, in ns: its `timestamp_ns` plus this is the next chunk's `timestamp_ns`. */
+    duration_ns?: number | null
+    tags?: string[]
+}
+
+/** Which assets `listAssets` answers by their `source_metadata`; every condition given must hold. */
+export interface AssetSourceFilter {
+    stream_id?: string | undefined
+    source_id?: string | undefined
+    /** Inclusive lower bound of `captured_at_ns`. */
+    captured_at_from_ns?: number | undefined
+    /** Exclusive upper bound of `captured_at_ns`. */
+    captured_at_to_ns?: number | undefined
+    /** Assets with any of these tags. */
+    tags?: string[] | undefined
+}
+
+/** What `listDatasetSources` groups by: `stream` one group per `stream_id`, and per `source_id` without one; `source` per `source_id`. */
+export enum SourceGrouping {
+    stream = 'stream',
+    source = 'source',
+}
+
+/** The recorded assets of one stream, or of one source, in a dataset version. */
+export interface DatasetSourceGroup {
+    /** Absent for a source recorded without a stream. */
+    stream_id?: string
+    stream_name?: string
+    /** Absent when grouped by stream and the group is a stream. */
+    source_id?: string
+    /** How many sources (runs) the group holds. */
+    source_count: number
+    asset_count: number
+    video_count: number
+    image_count: number
+    /** Assets without `captured_at_ns`, which a `captured_at` timeline leaves out. */
+    uncaptured_count: number
+    first_captured_at_ns?: number
+    /** The end of the latest capture: its `captured_at_ns` plus its `duration_ns`. */
+    last_captured_at_ns?: number
+    /** The sum of the assets' `duration_ns`: recorded time, without gaps. */
+    duration_ns: number
+}
+
+/** The clock a timeline lays its chunks along: the wall-clock capture time, or the media time of one source. */
+export enum TimelineClock {
+    captured_at = 'captured_at',
+    media = 'media',
+}
+
+/** Which assets a timeline lays out, and how. Give `stream_id` or `source_id`. */
+export interface DatasetTimelineQuery {
+    stream_id?: string | undefined
+    source_id?: string | undefined
+    /** The window's start on the clock, in ns. */
+    from_ns?: number | undefined
+    /** The window's end on the clock, exclusive, in ns. */
+    to_ns?: number | undefined
+    /** Unset: `captured_at` when any asset has a capture time, else `media`, which needs `source_id`. */
+    clock?: TimelineClock | undefined
+    /** The longest time between two chunks that still joins them into one span, in ns; the server's default is 1 s. */
+    max_gap_ns?: number | undefined
+    /** The most assets to lay out; the server's default is 5000, at most 20000. */
+    limit?: number | undefined
+    dataset_version?: number | undefined
+}
+
+export interface TimelineChunk {
+    asset_uuid: string
+    mime_type: string
+    source_id: string | null
+    /** Where the chunk starts, on the timeline's clock. */
+    start_ns: number
+    duration_ns: number
+    timestamp_ns: number | null
+    /** It does not continue the media of the chunk before it in its span: another source, or a jump in its media time. */
+    discontinuity: boolean
+}
+
+/** Chunks that follow each other without a gap longer than `max_gap_ns`. */
+export interface TimelineSpan {
+    start_ns: number
+    end_ns: number
+    chunks: TimelineChunk[]
+}
+
+export interface TimelineGap {
+    start_ns: number
+    end_ns: number
+}
+
+/** An image on a timeline: one point in time. */
+export interface TimelineStill {
+    asset_uuid: string
+    mime_type: string
+    source_id: string | null
+    at_ns: number
+}
+
+/**
+ * One stream's or source's assets along one clock. Times are ns, numbers: exact up to 2^53 ns since the epoch, which
+ * rounds a capture time to about a quarter of a microsecond.
+ */
+export interface DatasetTimeline {
+    dataset_uuid: string
+    dataset_version: number
+    stream_id: string | null
+    source_id: string | null
+    clock: TimelineClock
+    from_ns: number | null
+    to_ns: number | null
+    start_ns: number | null
+    end_ns: number | null
+    spans: TimelineSpan[]
+    gaps: TimelineGap[]
+    /** Chunks wholly covered by the chunks before them, left out of the spans. */
+    overlapped: TimelineChunk[]
+    stills: TimelineStill[]
+    /** Assets of the group without a time on this clock, left out. */
+    unplaced_count: number
+    /** More assets than `limit`: the timeline stops at the last one answered. */
+    truncated: boolean
+}
+
+/** Where a timeline playlist's segments are fetched from: this API with the bearer token, or Cloud Storage URLs signed for 10 minutes. */
+export enum TimelineSegmentUrls {
+    proxy = 'proxy',
+    signed = 'signed',
 }
 
 export enum ModelType {
