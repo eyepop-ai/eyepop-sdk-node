@@ -334,7 +334,7 @@ function scenarioDefinitions(args) {
         minConfidence: Number.isFinite(args.gpuMinConfidence) ? args.gpuMinConfidence : args.minConfidence,
         minTexts: 0,
     }
-    // The second step used to be a CPU ModelLess pop (eyepop.localize-objects), which let the cpu-to-gpu
+    // The second step used to be a CPU ModelLess pop, which let the cpu-to-gpu
     // scenarios prove a CPU-to-GPU upgrade. No CPU ModelLess model remains (component-api is retired, VREE-371),
     // so both steps now run on GPU and these scenarios only cover a reconnect or pop change between two pops.
     const secondStep = {
