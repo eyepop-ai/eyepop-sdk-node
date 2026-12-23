@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Examples: the `--pop localize-objects` key of `examples/node/pop_demo.ts` is now `--pop grounding-dino`, the ability it already ran.
+
 ## [4.10.0] - 2026-12-23
 
 ### Added
