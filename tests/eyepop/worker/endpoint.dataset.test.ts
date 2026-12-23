@@ -1,4 +1,4 @@
-import { EyePop, MediaReadError, PipelineCommandError, Prediction, ResultStream, VideoMode, WorkerEndpoint } from '../../../src/eyepop'
+import { DATASET_MAX_STREAM_CHARS, EyePop, MediaReadError, PipelineCommandError, Prediction, ResultStream, VideoMode, WorkerEndpoint } from '../../../src/eyepop'
 import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, test } from '@jest/globals'
 import { MockServer } from 'jest-mock-server'
@@ -114,6 +114,7 @@ describe('dataset recording in pipeline mode (AIW-236)', () => {
         // 43 three-byte characters are 129 bytes, though 43 characters
         expect(await invalid(ep.process({ source: url, dataset: { uuid: DATASET, popName: '€'.repeat(43) } }))).toContain('longer than 128 bytes')
         expect(await invalid(ep.process({ source: url, dataset: { uuid: DATASET, extra: 1 } as any }))).toContain('member "extra"')
+        expect(await invalid(ep.process({ source: url, dataset: { uuid: DATASET, stream_id: 'cam-7' } as any }))).toContain('member "stream_id"')
         expect(await invalid(ep.process({ source: url, dataset: { uuid: DATASET }, mediaCacheSeconds: 599 }))).toContain('below the 600')
         await invalidCode(ep.loadFromGroup(['https://images.example/a.jpg'], { dataset: { uuid: 'not-a-uuid' }, events: ['prediction.made'] }))
         await invalidCode(ep.uploadGroup(['./tests/test.jpg'], { dataset: { uuid: DATASET }, mediaCacheSeconds: 599, events: ['prediction.made'] }))
@@ -166,6 +167,66 @@ describe('dataset recording in pipeline mode (AIW-236)', () => {
             await all(await ep.process({ source: { url: 'https://videos.example/a.mp4' }, dataset: { uuid, popName: `a${'b'.repeat(127)}` } }))
         }
         expect(sources(only()).map(command => (command['dataset'] as Record<string, unknown>)['uuid'])).toEqual(uuids)
+    })
+
+    test('streamId and streamName go on the setSource of a source and of a group, and are left out when unset', async () => {
+        const url = { url: 'https://videos.example/a.mp4' }
+        await all(await ep.process({ source: url, dataset: { uuid: DATASET, popName: 'sdk-node', streamId: 'cam-7', streamName: 'Loading dock' } }))
+        await all(await ep.process({ source: url, dataset: { uuid: DATASET, streamId: 'cam-7' } }))
+        // unset: absent, null or empty; an empty streamName beside a streamId is unset too
+        await all(await ep.process({ source: url, dataset: { uuid: DATASET } }))
+        await all(await ep.process({ source: url, dataset: { uuid: DATASET, streamId: null, streamName: null } }))
+        await all(await ep.process({ source: url, dataset: { uuid: DATASET, streamId: '', streamName: '' } }))
+        await all(await ep.process({ source: url, dataset: { uuid: DATASET, streamId: 'cam-7', streamName: '' } }))
+        await all(await ep.loadFromGroup(['https://images.example/a.jpg'], { dataset: { uuid: DATASET, streamId: 'cam-7', streamName: 'Loading dock' }, events: ['prediction.made'] }))
+        await all(
+            await ep.uploadStreamGroup([new Blob([new Uint8Array([1, 2, 3])])], ['image/jpeg'], {
+                dataset: { uuid: DATASET, streamId: 'cam-8', streamName: 'Gate' },
+                events: ['prediction.made'],
+            }),
+        )
+        const datasets = sources(only()).map(command => command['dataset'])
+        expect(datasets).toEqual([
+            { uuid: DATASET, popName: 'sdk-node', streamId: 'cam-7', streamName: 'Loading dock' },
+            { uuid: DATASET, streamId: 'cam-7' },
+            { uuid: DATASET },
+            { uuid: DATASET },
+            { uuid: DATASET },
+            { uuid: DATASET, streamId: 'cam-7' },
+            { uuid: DATASET, streamId: 'cam-7', streamName: 'Loading dock' },
+            { uuid: DATASET, streamId: 'cam-8', streamName: 'Gate' },
+        ])
+    })
+
+    test('a streamId and streamName of 255 characters are sent, counted as characters and not bytes or UTF-16 units', async () => {
+        const ascii = 'a'.repeat(DATASET_MAX_STREAM_CHARS)
+        // 255 characters outside the BMP: 510 UTF-16 units, 1020 bytes
+        const astral = '\u{1D4B3}'.repeat(DATASET_MAX_STREAM_CHARS)
+        await all(await ep.process({ source: { url: 'https://videos.example/a.mp4' }, dataset: { uuid: DATASET, streamId: ascii, streamName: astral } }))
+        await all(await ep.process({ source: { url: 'https://videos.example/a.mp4' }, dataset: { uuid: DATASET, streamId: astral, streamName: 'Kamera Süd, Tor 3 — 🚚' } }))
+        const [first, second] = sources(only()) as [Record<string, any>, Record<string, any>]
+        expect(first['dataset']).toEqual({ uuid: DATASET, streamId: ascii, streamName: astral })
+        expect(second['dataset']).toEqual({ uuid: DATASET, streamId: astral, streamName: 'Kamera Süd, Tor 3 — 🚚' })
+    })
+
+    test('a bad streamId or streamName, or a streamName without a streamId, is refused before anything is sent', async () => {
+        const url = { url: 'https://videos.example/a.mp4' }
+        const long = 'a'.repeat(DATASET_MAX_STREAM_CHARS + 1)
+        for (const member of ['streamId', 'streamName'] as const) {
+            const withId = (value: unknown) => ({ uuid: DATASET, streamId: 'cam-7', [member]: value }) as any
+            expect(await invalid(ep.process({ source: url, dataset: withId(7) }))).toBe(`dataset.${member} must be a string`)
+            expect(await invalid(ep.process({ source: url, dataset: withId(long) }))).toBe(`dataset.${member} is longer than 255 characters`)
+            expect(await invalid(ep.process({ source: url, dataset: withId('\u{1D4B3}'.repeat(256)) }))).toContain('longer than 255 characters')
+            for (const control of ['\u0000', '\t', '\n', '\u001f', '\u007f', '\u0085', '\u009f']) {
+                expect(await invalid(ep.process({ source: url, dataset: withId(`cam${control}7`) }))).toBe(`dataset.${member} must not hold control characters`)
+            }
+        }
+        for (const streamId of [undefined, null, '']) {
+            expect(await invalid(ep.process({ source: url, dataset: { uuid: DATASET, streamId, streamName: 'Loading dock' } }))).toBe('dataset.streamName needs a dataset.streamId')
+        }
+        await invalidCode(ep.loadFromGroup(['https://images.example/a.jpg'], { dataset: { uuid: DATASET, streamName: 'Loading dock' }, events: ['prediction.made'] }))
+        await invalidCode(ep.uploadStreamGroup([new Blob([new Uint8Array([1])])], ['image/jpeg'], { dataset: { uuid: DATASET, streamId: long }, events: ['prediction.made'] }))
+        expect(fake.sockets.length === 0 || sources(only()).length === 0).toBe(true)
     })
 
     test("the Dataset API's refusal rejects the job with dataset_refused", async () => {
@@ -321,6 +382,38 @@ describe('dataset recording on a worker session (AIW-236, AIW-229)', () => {
         expect(uploads[0]).toContain('name="file"')
     })
 
+    test('a session sends streamId and streamName in a source body, a group body and the dataset part of an upload', async () => {
+        const bodies: Array<Record<string, any>> = []
+        recordingSource(bodies)
+        const uploads: string[] = []
+        server.post(`/worker/pipelines/${pipelineId}/source`).mockImplementation(async ctx => {
+            uploads.push(Buffer.concat(await ctx.request.req.toArray()).toString('latin1'))
+            ctx.status = 200
+            ctx.response.headers['content-type'] = 'application/json'
+            ctx.body = JSON.stringify({ timestamp: 0 })
+        })
+        const stream = { uuid: DATASET, streamId: 'cam-7', streamName: 'Loading dock' }
+        await all(await endpoint.process({ source: { url: 'rtsp://camera.example/1' }, dataset: stream }))
+        await all(await endpoint.process({ source: { url: 'rtsp://camera.example/2' }, dataset: { uuid: DATASET, streamId: 'cam-8' } }))
+        await all(await endpoint.loadFromGroup(['https://images.example/a.jpg'], { dataset: stream }))
+        await all(await endpoint.process({ source: { path: './tests/test.jpg' }, dataset: stream }))
+        await all(await endpoint.uploadStreamGroup([new Blob([new Uint8Array([1, 2])]), new Blob([new Uint8Array([3, 4])])], ['image/jpeg', 'image/jpeg'], { dataset: { uuid: DATASET, streamId: 'cam-9' } }))
+        expect(bodies.map(body => body['dataset'])).toEqual([stream, { uuid: DATASET, streamId: 'cam-8' }, stream])
+        expect(bodies[2]?.['sourceType']).toBe('GROUP')
+        expect(uploads).toHaveLength(2)
+        expect(uploads[0]).toMatch(/name="dataset"\r\nContent-Type: application\/json\r\n\r\n\{"uuid":"06b22d203f8f776b80006951157417ea","streamId":"cam-7","streamName":"Loading dock"\}/)
+        expect(uploads[1]).toMatch(/name="dataset"\r\nContent-Type: application\/json\r\n\r\n\{"uuid":"06b22d203f8f776b80006951157417ea","streamId":"cam-9"\}/)
+    })
+
+    test('a session refuses a streamName without a streamId, and a control character, before any request', async () => {
+        const bodies: Array<Record<string, any>> = []
+        recordingSource(bodies)
+        expect(await invalid(endpoint.process({ source: { url: 'rtsp://camera.example/1' }, dataset: { uuid: DATASET, streamName: 'Loading dock' } }))).toBe('dataset.streamName needs a dataset.streamId')
+        expect(await invalid(endpoint.process({ source: { url: 'rtsp://camera.example/1' }, dataset: { uuid: DATASET, streamId: 'cam\n7' } }))).toBe('dataset.streamId must not hold control characters')
+        await invalidCode(endpoint.loadFromGroup(['https://images.example/a.jpg'], { dataset: { uuid: DATASET, streamId: 'a'.repeat(256) } }))
+        expect(bodies).toEqual([])
+    })
+
     test("the instance's dataset refusal rejects the job with its code, as in pipeline mode", async () => {
         server.patch(`/worker/pipelines/${pipelineId}/source`).mockImplementation(ctx => {
             ctx.status = 503
@@ -461,11 +554,11 @@ describe('dataset recording on a worker session (AIW-236, AIW-229)', () => {
             await new Promise(resolve => setTimeout(resolve, 200))
             ctx.status = 500
         })
-        const job = await endpoint.process({ source: { mediaStream: {} as MediaStream }, dataset: { uuid: DATASET, popName: 'camera' } })
+        const job = await endpoint.process({ source: { mediaStream: {} as MediaStream }, dataset: { uuid: DATASET, popName: 'camera', streamId: 'cam-7', streamName: 'Loading dock' } })
         await all(job).catch(() => undefined)
         expect(bodies).toHaveLength(1)
         expect(bodies[0]?.['sourceType']).toBe('WHIP')
-        expect(bodies[0]?.['dataset']).toEqual({ uuid: DATASET, popName: 'camera' })
+        expect(bodies[0]?.['dataset']).toEqual({ uuid: DATASET, popName: 'camera', streamId: 'cam-7', streamName: 'Loading dock' })
         expect(bodies[0]).not.toHaveProperty('mediaCacheSeconds')
     })
 

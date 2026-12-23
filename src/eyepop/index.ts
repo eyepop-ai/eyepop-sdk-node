@@ -157,7 +157,7 @@ export {
 
 export { RelayConfigurationError, RelayConfigurationProblem, RelayRefusedError } from './worker/relay'
 
-export { DatasetRecording, DatasetRecordingStatus, DatasetChunkCounts, DatasetCredential, DATASET_MIN_MEDIA_CACHE_SECONDS, DATASET_MAX_POP_NAME_BYTES } from './worker/dataset'
+export { DatasetRecording, DatasetRecordingStatus, DatasetChunkCounts, DatasetCredential, DATASET_MIN_MEDIA_CACHE_SECONDS, DATASET_MAX_POP_NAME_BYTES, DATASET_MAX_STREAM_CHARS } from './worker/dataset'
 
 export { MediaReadError, PredictionFrameError, PredictionFrameErrorReason, MediaRange, MediaBox, MediaFrameOptions, MediaClipOptions, MediaClipMode, MediaClip, MediaReader, MediaWaitOptions, Nanoseconds } from './worker/media'
 

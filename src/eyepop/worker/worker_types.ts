@@ -615,8 +615,10 @@ export interface ProcessParams {
      * included, sends it with the same shape on the instance's source: in the body of a url, asset or media stream
      * source, and as a `dataset` JSON part of an upload; the instance takes it from AIW-229 on. Refused with
      * `PipelineCommandError` `invalid_request` before anything is sent, in either mode: with
-     * `mediaCacheSeconds` below 600, a `uuid` that is not a uuid, or a `popName` outside the Dataset API's grammar or
-     * over 128 bytes. A server that cannot honour it refuses the source with `PipelineCommandError`
+     * `mediaCacheSeconds` below 600, a `uuid` that is not a uuid, a `popName` outside the Dataset API's grammar or
+     * over 128 bytes, a `streamId` or `streamName` over 255 characters or with a control character, or a
+     * `streamName` without a `streamId`. `streamId` names the camera across runs, as the Dataset API's
+     * `source_metadata.stream_id` of the recorded chunks. A server that cannot honour it refuses the source with `PipelineCommandError`
      * `dataset_not_configured` (it keeps no dataset recordings, a cloud session's instance for one), `dataset_refused`
      * (the Dataset API will not take the caller's uploads to the dataset) or `dataset_unavailable` (worth retrying).
      * An `assetUuid` source cannot record, its media being a Dataset API asset already: `process` rejects it with `dataset` with `PipelineCommandError` `invalid_request` ("dataset cannot record an asset source: its media is a Dataset API asset already") before anything is sent; drop `dataset`. A still image or a group records too, as one
