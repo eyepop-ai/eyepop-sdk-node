@@ -129,7 +129,7 @@ export function datasetProblem(dataset: DatasetRecording, mediaCacheSeconds: num
     }
     for (const [member, value] of Object.entries(dataset)) {
         // a member whose value is undefined never reaches the server, as JSON.stringify drops it
-        if (value !== undefined && !MEMBERS.has(member)) {
+        if (value !== undefined && !MEMBERS.includes(member)) {
             return `dataset has a member ${JSON.stringify(member)}; it takes uuid, annotate, popName, streamId and streamName`
         }
     }
@@ -171,7 +171,7 @@ export function datasetProblem(dataset: DatasetRecording, mediaCacheSeconds: num
 }
 
 // The members dataset takes; any other is refused, as the servers decode it strictly.
-const MEMBERS = new Set(['uuid', 'annotate', 'popName', 'streamId', 'streamName'])
+const MEMBERS: readonly string[] = Object.freeze(['uuid', 'annotate', 'popName', 'streamId', 'streamName'])
 
 // A string member that is sent: present and not empty. null and '' are unset.
 function isSet(value: unknown): value is string {
