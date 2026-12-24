@@ -655,7 +655,8 @@ export interface ProcessParams {
     mediaCacheReencode?: boolean | undefined
     /**
      * Record to the media cache only around motion (eyepop-pipeline#538): a recorded span runs from motion begin minus
-     * `mediaCacheMotionPreRoll` to motion finish plus `mediaCacheMotionPostRoll`, and an idle camera writes no segments.
+     * `motionPreRoll` to motion finish plus `motionPostRoll` (whole frames, before the roi), and an idle camera writes
+     * no segments.
      * Needs `motionDetect`, `mediaCacheReencode: true` and a source that records (`mediaCacheSeconds` or `dataset`); a
      * group takes it not. Each mistake is refused with `PipelineCommandError` `invalid_request` before anything is sent.
      * Pipeline mode and a worker session's url or asset source send it; a session's upload routes take none of the
@@ -663,10 +664,17 @@ export interface ProcessParams {
      * the matching eyepop-instance change: an older server refuses the member as unknown.
      */
     mediaCacheMotionOnly?: boolean | undefined
-    /** Seconds before motion begins that a span starts, 0 to 60; needs `mediaCacheMotionOnly`. The server's default is 2. */
-    mediaCacheMotionPreRoll?: number | undefined
-    /** Seconds after motion finishes that a span ends, 0 to 60; needs `mediaCacheMotionOnly`. Unset, the server uses the motion gap. */
-    mediaCacheMotionPostRoll?: number | undefined
+    /**
+     * Seconds before motion begins from which frames go to inference and, with `mediaCacheMotionOnly`, into the
+     * recording, 0 to 60; needs `motionDetect`. Every frame passes until motion detection first decides. The server's
+     * default is 0.5.
+     */
+    motionPreRoll?: number | undefined
+    /**
+     * Seconds after motion finishes through which frames still go to inference and, with `mediaCacheMotionOnly`, into
+     * the recording, 0 to 60; needs `motionDetect`. Unset, the server uses the motion gap.
+     */
+    motionPostRoll?: number | undefined
     /**
      * Record the source into a Dataset API dataset (AIW-236; eyepop-instance spec 029): its recording, cut into
      * chunks, becomes the dataset's assets and, with `annotate` (the default), every prediction made on it their

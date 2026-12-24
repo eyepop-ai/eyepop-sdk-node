@@ -115,7 +115,7 @@ describe('a worker session records a source to the media cache (spec 024)', () =
         const motion = { motionDetect: true }
         try {
             await endpoint.connect()
-            for await (const _ of await endpoint.process({ source: { url: 'rtsp://camera.example/1' }, motionDetect: motion, mediaCacheSeconds: 3600, mediaCacheReencode: true, mediaCacheMotionOnly: true, mediaCacheMotionPreRoll: 1.5, mediaCacheMotionPostRoll: 0 })) {
+            for await (const _ of await endpoint.process({ source: { url: 'rtsp://camera.example/1' }, motionDetect: motion, mediaCacheSeconds: 3600, mediaCacheReencode: true, mediaCacheMotionOnly: true, motionPreRoll: 1.5, motionPostRoll: 0 })) {
             }
             for await (const _ of await endpoint.process({ source: { url: 'rtsp://camera.example/2' }, mediaCacheSeconds: 3600 })) {
             }
@@ -126,10 +126,10 @@ describe('a worker session records a source to the media cache (spec 024)', () =
         } finally {
             await endpoint.disconnect()
         }
-        expect(bodies[0]).toMatchObject({ mediaCacheMotionOnly: true, mediaCacheMotionPreRoll: 1.5, mediaCacheMotionPostRoll: 0 })
+        expect(bodies[0]).toMatchObject({ mediaCacheMotionOnly: true, motionPreRoll: 1.5, motionPostRoll: 0 })
         expect(Object.keys(bodies[1] ?? {}).filter(key => key.startsWith('mediaCacheMotion'))).toEqual([])
         expect(queries).toHaveLength(2)
         expect(Object.keys(queries[0] ?? {}).filter(key => key.startsWith('mediaCacheMotion'))).toEqual([])
-        expect(warnings.filter(line => line.includes('mediaCacheMotionOnly, mediaCacheMotionPreRoll'))).toHaveLength(1)
+        expect(warnings.filter(line => line.includes('mediaCacheMotionOnly, motionPreRoll'))).toHaveLength(1)
     })
 })

@@ -235,33 +235,37 @@ export function datasetMember(dataset: DatasetRecording): Record<string, unknown
     }
 }
 
-/** The longest `mediaCacheMotionPreRoll` and `mediaCacheMotionPostRoll`, in seconds. */
+/** The longest `motionPreRoll` and `motionPostRoll`, in seconds. */
 export const MOTION_ROLL_MAX_SECONDS = 60
 
 /**
- * Why the motion-only recording options cannot be sent as given, or `null` when they can (eyepop-pipeline#538): what
- * every server refuses as `invalid_request`. `mediaCacheMotionOnly` needs `motionDetect` on, `mediaCacheReencode: true`
- * and a source that records (`mediaCacheSeconds` or `dataset`); a group takes none of it; the pre-roll and the
- * post-roll, 0 to 60 s, need `mediaCacheMotionOnly`.
+ * Why the motion options cannot be sent as given, or `null` when they can (eyepop-pipeline#538): what every server
+ * refuses as `invalid_request`. The pre-roll and the post-roll, 0 to 60 s, confine inference to the frames around
+ * motion and need `motionDetect` on. `mediaCacheMotionOnly` records only those spans and needs `motionDetect` on,
+ * `mediaCacheReencode: true` and a source that records (`mediaCacheSeconds` or `dataset`); a group takes none of it.
  */
 export function motionOnlyProblem(params: ProcessParams, group: boolean): string | null {
-    const pre = params.mediaCacheMotionPreRoll
-    const post = params.mediaCacheMotionPostRoll
+    const pre = params.motionPreRoll
+    const post = params.motionPostRoll
     if (params.mediaCacheMotionOnly === undefined && pre === undefined && post === undefined) {
         return null
     }
-    for (const [name, value] of [['mediaCacheMotionPreRoll', pre], ['mediaCacheMotionPostRoll', post]] as const) {
+    for (const [name, value] of [['motionPreRoll', pre], ['motionPostRoll', post]] as const) {
         if (value !== undefined && !(typeof value === 'number' && value >= 0 && value <= MOTION_ROLL_MAX_SECONDS)) {
             return `${name} ${JSON.stringify(value)} is out of range: it is 0 to ${MOTION_ROLL_MAX_SECONDS} seconds`
         }
     }
+    const motion = !!params.motionDetect && params.motionDetect.motionDetect !== false
+    if ((pre !== undefined || post !== undefined) && !motion) {
+        return 'motionPreRoll and motionPostRoll need motionDetect: they are the frames around motion'
+    }
     if (params.mediaCacheMotionOnly !== true) {
-        return pre !== undefined || post !== undefined ? 'mediaCacheMotionPreRoll and mediaCacheMotionPostRoll need mediaCacheMotionOnly: true' : null
+        return null
     }
     if (group) {
         return 'a group takes no mediaCacheMotionOnly: a group is still images'
     }
-    if (!params.motionDetect || params.motionDetect.motionDetect === false) {
+    if (!motion) {
         return 'mediaCacheMotionOnly needs motionDetect: it records around motion'
     }
     if (params.mediaCacheReencode !== true) {

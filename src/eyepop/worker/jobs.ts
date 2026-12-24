@@ -24,11 +24,11 @@ function mediaCacheMembers(params: ProcessParams): Record<string, number | boole
     if (params.mediaCacheMotionOnly !== undefined) {
         members['mediaCacheMotionOnly'] = params.mediaCacheMotionOnly
     }
-    if (params.mediaCacheMotionPreRoll !== undefined) {
-        members['mediaCacheMotionPreRoll'] = params.mediaCacheMotionPreRoll
+    if (params.motionPreRoll !== undefined) {
+        members['motionPreRoll'] = params.motionPreRoll
     }
-    if (params.mediaCacheMotionPostRoll !== undefined) {
-        members['mediaCacheMotionPostRoll'] = params.mediaCacheMotionPostRoll
+    if (params.motionPostRoll !== undefined) {
+        members['motionPostRoll'] = params.motionPostRoll
     }
     return members
 }
