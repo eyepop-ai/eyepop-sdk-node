@@ -429,7 +429,7 @@ function printHelpAndExit(message?: string, exitCode: number = -1) {
             '\n\t--prompt text prompt to pass as parameter' +
             '\n\t--top-k for --model-uuid and -model-alias apply this top-k filter' +
             '\n\t--confidence-threshold for --model-uuid and -model-alias apply this confidence threshold filter' +
-            '\n\t--motionDetect to activate motion detection' +
+            '\n\t--motionDetect to run the Pop only while something moves' +
             '\n\t--roi Rectangular ROI as (x, y, width, height)' +
             '\n\t--fps FPS throttle for video sources' +
             '\n\t--tracking to track objects in videos' +

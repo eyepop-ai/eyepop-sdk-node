@@ -408,11 +408,34 @@ export interface SourceDefaults {
     camera?: Camera
     roi?: Area
     fps?: string
+    /**
+     * Run the Pop only while something moves.
+     */
     motionDetect?: boolean
+    /**
+     * How little of a grid cell has to change for it to count as moved, 0 to 1; higher reacts to smaller
+     * changes (default 0.75). Lower it, for example to 0.6, to ignore changes all over the frame such as
+     * rain or image noise at night.
+     */
     motionSensitivity?: number
+    /**
+     * The share of all grid cells that must move for the scene to count as moving, 0 to 1 (default 0.01:
+     * one cell of the default 10x10 grid). Raise it to ignore movement in a small part of the frame, or
+     * leave that part out with a region of interest.
+     */
     motionThreshold?: number
+    /**
+     * Whole seconds without motion before the motion counts as over, 1 to 60 (default 1). Raise it to keep
+     * short pauses inside one motion.
+     */
     motionGap?: number
+    /**
+     * Grid cells across, 8 to 32 (default 10). A finer grid catches smaller or more distant objects.
+     */
     motionGridX?: number
+    /**
+     * Grid cells down, 8 to 32 (default 10). A finer grid catches smaller or more distant objects.
+     */
     motionGridY?: number
 }
 
@@ -509,12 +532,39 @@ function validateSelectOperator(operator: PopForwardOperator): void {
     }
 }
 
+/**
+ * Run the Pop only while something moves. See
+ * https://docs.eyepop.ai/platform/sources-and-options/options/motion-detection
+ */
 export interface MotionDetectConfig {
+    /**
+     * Run the Pop only while something moves.
+     */
     motionDetect: boolean
+    /**
+     * How little of a grid cell has to change for it to count as moved, 0 to 1; higher reacts to smaller
+     * changes (default 0.75). Lower it, for example to 0.6, to ignore changes all over the frame such as
+     * rain or image noise at night.
+     */
     motionSensitivity?: number
+    /**
+     * The share of all grid cells that must move for the scene to count as moving, 0 to 1 (default 0.01:
+     * one cell of the default 10x10 grid). Raise it to ignore movement in a small part of the frame, or
+     * leave that part out with a region of interest.
+     */
     motionThreshold?: number
+    /**
+     * Whole seconds without motion before the motion counts as over, 1 to 60 (default 1). Raise it to keep
+     * short pauses inside one motion.
+     */
     motionGap?: number
+    /**
+     * Grid cells across, 8 to 32 (default 10). A finer grid catches smaller or more distant objects.
+     */
     motionGridX?: number
+    /**
+     * Grid cells down, 8 to 32 (default 10). A finer grid catches smaller or more distant objects.
+     */
     motionGridY?: number
 }
 
