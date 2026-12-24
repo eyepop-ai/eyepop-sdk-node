@@ -658,9 +658,10 @@ export interface ProcessParams {
      * `motionPreRoll` to motion over plus `motionPostRoll` (whole frames, before the roi), and an idle camera writes
      * no segments.
      * Needs `motionDetect`, `mediaCacheReencode: true` and a source that records (`mediaCacheSeconds` or `dataset`); a
-     * group takes it not. Each mistake is refused with `PipelineCommandError` `invalid_request` before anything is sent.
-     * Pipeline mode and a worker session's url or asset source send it; a session's upload routes take none of the
-     * three, so an upload ignores them and the endpoint logs a warning once. Needs a worker with eyepop-pipeline#539 and
+     * group takes none of the three, `false` included. Each mistake is refused with `PipelineCommandError`
+     * `invalid_request` before anything is sent. Pipeline mode and a worker session's url or asset source send it; a
+     * session's upload routes take none of the three, so an upload ignores them unchecked and the endpoint logs a
+     * warning once. Needs a worker with eyepop-pipeline#539 and
      * the matching eyepop-instance change: an older server refuses the member as unknown.
      */
     mediaCacheMotionOnly?: boolean | undefined

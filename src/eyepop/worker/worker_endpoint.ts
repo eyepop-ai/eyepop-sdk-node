@@ -2,7 +2,7 @@ import { Endpoint } from '../endpoint'
 import { Session } from '../types'
 import { LocalAuth, resolveAuth } from '../options'
 import { WorkerOptions } from '../worker/worker_options'
-import { AssetUuidSource, ComponentParams, FileSource, PathSource, Pop, ProcessParams, ProcessRequest, ResultStream, Source, StreamSource, WorkerSession, validatePop, validateTargetResolution } from '../worker/worker_types'
+import { AssetUuidSource, ComponentParams, FileSource, PathSource, Pop, ProcessParams, ProcessRequest, ResultStream, Source, StreamSource, UrlSource, WorkerSession, validatePop, validateTargetResolution } from '../worker/worker_types'
 import { validateSourceOutputs } from './outputs'
 import { datasetProblem, DatasetRecordingStatus, motionOnlyProblem } from './dataset'
 import { RelayConfigurationError } from './relay'
@@ -163,7 +163,11 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
     public async process(param1: any, param2?: any): Promise<ResultStream> {
         if ((param1 as ProcessRequest).source !== undefined) {
             const request = param1 as ProcessRequest
-            this.validateProcessParams(request, isImageUpload(request.source), { asset: (request.source as AssetUuidSource).assetUuid !== undefined, group: false })
+            this.validateProcessParams(request, isImageUpload(request.source), {
+                asset: (request.source as AssetUuidSource).assetUuid !== undefined,
+                group: false,
+                sessionUpload: this.options().isPipelineMode !== true && isUpload(request.source),
+            })
             return await this.submit({ kind: 'source', source: request.source, params: request })
         } else {
             // an object with ProcessParams members and no source would be taken as the V1 source, and every member dropped
@@ -183,7 +187,7 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
      * concurrency limit is acquired, so a request that can never be sent
      * does not hold a slot.
      */
-    private validateProcessParams(params: ProcessParams, still: boolean, source: { asset: boolean; group: boolean }): void {
+    private validateProcessParams(params: ProcessParams, still: boolean, source: { asset: boolean; group: boolean; sessionUpload: boolean }): void {
         // the cloud delivers the outputs of pipeline mode and of a relayed pipeline
         validateSourceOutputs(params.outputs, params.events, { cloud: this.options().isPipelineMode === true || this.options().relay === true, still })
         if (params.camera !== undefined) {
@@ -199,7 +203,9 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
                 throw new PipelineCommandError('invalid_request', problem)
             }
         }
-        const motionProblem = motionOnlyProblem(params, source.group)
+        // A worker session's upload routes take none of the motion members; the session backend warns that they
+        // have no effect instead
+        const motionProblem = source.sessionUpload ? null : motionOnlyProblem(params, source.group)
         if (motionProblem !== null) {
             throw new PipelineCommandError('invalid_request', motionProblem)
         }
@@ -209,7 +215,7 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
         if (paths.length === 0) {
             throw new Error('upload group requires at least one path')
         }
-        this.validateProcessParams(params, true, { asset: false, group: true })
+        this.validateProcessParams(params, true, { asset: false, group: true, sessionUpload: false })
         return await this.submit({ kind: 'uploadGroup', paths, params })
     }
 
@@ -220,7 +226,7 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
         if (mimeTypes !== undefined && mimeTypes.length !== streams.length) {
             throw new Error('mimeTypes must have the same length as streams')
         }
-        this.validateProcessParams(params, true, { asset: false, group: true })
+        this.validateProcessParams(params, true, { asset: false, group: true, sessionUpload: false })
         return await this.submit({ kind: 'uploadStreamGroup', streams, mimeTypes, params })
     }
 
@@ -228,7 +234,7 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
         if (urls.length === 0) {
             throw new Error('load from group requires at least one url')
         }
-        this.validateProcessParams(params, true, { asset: false, group: true })
+        this.validateProcessParams(params, true, { asset: false, group: true, sessionUpload: false })
         return await this.submit({ kind: 'loadFromGroup', urls, params })
     }
 
@@ -285,6 +291,16 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
     protected override async authorizationHeader(): Promise<string> {
         return await this._backend.authorizationHeader()
     }
+}
+
+/** Whether a worker session uploads the source: a file, a stream, a path or a `file://` url. */
+function isUpload(source: Source): boolean {
+    return (
+        (source as FileSource).file !== undefined ||
+        (source as StreamSource).stream !== undefined ||
+        (source as PathSource).path !== undefined ||
+        (typeof (source as UrlSource).url === 'string' && (source as UrlSource).url.startsWith('file://'))
+    )
 }
 
 /** Whether a source is an upload of an image, by the content type it names: its predictions never start a track. */
