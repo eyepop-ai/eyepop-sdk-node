@@ -397,6 +397,68 @@ describe('pipeline mode (SDK-27)', () => {
         expect(warnings).toEqual([])
     })
 
+    test('the motion-only recording members go on the setSource only when set (eyepop-pipeline#538)', async () => {
+        const ep = endpoint()
+        await ep.connect()
+        const motionDetect = { motionDetect: true, motionGap: 3 }
+        await all(await ep.process({ source: { url: 'https://videos.example/a.mp4' }, motionDetect, mediaCacheSeconds: 600, mediaCacheReencode: true, mediaCacheMotionOnly: true, mediaCacheMotionPreRoll: 1.5, mediaCacheMotionPostRoll: 60 }))
+        await all(await ep.process({ source: { url: 'https://videos.example/b.mp4' }, motionDetect, mediaCacheSeconds: 600, mediaCacheReencode: true, mediaCacheMotionOnly: true }))
+        await all(await ep.process({ source: { url: 'https://videos.example/c.mp4' }, mediaCacheSeconds: 600 }))
+        await ep.disconnect()
+        const [first, second, third] = sources(only()) as [Record<string, any>, Record<string, any>, Record<string, any>]
+        expect(first).toMatchObject({ mediaCacheMotionOnly: true, mediaCacheMotionPreRoll: 1.5, mediaCacheMotionPostRoll: 60 })
+        expect(second['mediaCacheMotionOnly']).toBe(true)
+        expect(second).not.toHaveProperty('mediaCacheMotionPreRoll')
+        expect(second).not.toHaveProperty('mediaCacheMotionPostRoll')
+        expect(Object.keys(third).filter(key => key.startsWith('mediaCacheMotion'))).toEqual([])
+    })
+
+    test.each([
+        ['without motion detection', { mediaCacheMotionOnly: true, mediaCacheReencode: true, mediaCacheSeconds: 600 }, /needs motionDetect/],
+        ['with motion detection off', { motionDetect: { motionDetect: false }, mediaCacheMotionOnly: true, mediaCacheReencode: true, mediaCacheSeconds: 600 }, /needs motionDetect/],
+        ['without re-encoding', { motionDetect: { motionDetect: true }, mediaCacheMotionOnly: true, mediaCacheSeconds: 600 }, /needs mediaCacheReencode: true/],
+        ['with re-encoding off', { motionDetect: { motionDetect: true }, mediaCacheMotionOnly: true, mediaCacheReencode: false, mediaCacheSeconds: 600 }, /needs mediaCacheReencode: true/],
+        ['on a source that does not record', { motionDetect: { motionDetect: true }, mediaCacheMotionOnly: true, mediaCacheReencode: true }, /needs a source that records/],
+        ['a pre-roll without it', { mediaCacheMotionPreRoll: 1 }, /need mediaCacheMotionOnly/],
+        ['a post-roll with it off', { mediaCacheMotionOnly: false, mediaCacheMotionPostRoll: 1 }, /need mediaCacheMotionOnly/],
+        ['a pre-roll below 0', { motionDetect: { motionDetect: true }, mediaCacheMotionOnly: true, mediaCacheReencode: true, mediaCacheSeconds: 600, mediaCacheMotionPreRoll: -1 }, /mediaCacheMotionPreRoll -1 is out of range/],
+        ['a post-roll above 60', { motionDetect: { motionDetect: true }, mediaCacheMotionOnly: true, mediaCacheReencode: true, mediaCacheSeconds: 600, mediaCacheMotionPostRoll: 61 }, /mediaCacheMotionPostRoll 61 is out of range/],
+    ])('motion-only recording %s is refused before anything is sent', async (_name, params, message) => {
+        const ep = endpoint()
+        await ep.connect()
+        const refused = (await ep.process({ source: { url: 'https://videos.example/a.mp4' }, ...(params as any) }).then(
+            () => null,
+            error => error,
+        )) as PipelineCommandError | null
+        expect(refused).toBeInstanceOf(PipelineCommandError)
+        expect(refused?.error).toBe('invalid_request')
+        expect(refused?.detail).toMatch(message)
+        await ep.disconnect()
+        expect(sources(only())).toEqual([])
+    })
+
+    test('motion-only recording on a group is refused before anything is sent', async () => {
+        const ep = endpoint()
+        await ep.connect()
+        const params = { motionDetect: { motionDetect: true }, mediaCacheMotionOnly: true, mediaCacheReencode: true, mediaCacheSeconds: 600 }
+        const refused = await ep.loadFromGroup(['https://images.example/a.jpg'], params).then(
+            () => null,
+            error => error,
+        )
+        expect(refused).toBeInstanceOf(PipelineCommandError)
+        expect(refused.detail).toMatch(/group takes no mediaCacheMotionOnly/)
+        await ep.disconnect()
+        expect(sources(only())).toEqual([])
+    })
+
+    test('motion-only recording is accepted for a dataset recording with the roll edges', async () => {
+        const ep = endpoint()
+        await ep.connect()
+        await all(await ep.process({ source: { url: 'https://videos.example/a.mp4' }, motionDetect: { motionDetect: true }, mediaCacheReencode: true, dataset: { uuid: '06b22d203f8f776b80006951157417ea' }, mediaCacheMotionOnly: true, mediaCacheMotionPreRoll: 0, mediaCacheMotionPostRoll: 60 }))
+        await ep.disconnect()
+        expect((sources(only())[0] as Record<string, any>)['mediaCacheMotionPostRoll']).toBe(60)
+    })
+
     test('a warning about a source reaches its job and the log, and the source runs on (spec 024)', async () => {
         const gap = {
             message: 'the source went 12.0 s without a keyframe',

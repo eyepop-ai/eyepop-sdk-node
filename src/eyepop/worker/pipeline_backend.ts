@@ -458,6 +458,15 @@ export class PipelineJob implements ResultStream {
         if (this.params.mediaCacheReencode !== undefined) {
             command['mediaCacheReencode'] = this.params.mediaCacheReencode
         }
+        if (this.params.mediaCacheMotionOnly !== undefined) {
+            command['mediaCacheMotionOnly'] = this.params.mediaCacheMotionOnly
+        }
+        if (this.params.mediaCacheMotionPreRoll !== undefined) {
+            command['mediaCacheMotionPreRoll'] = this.params.mediaCacheMotionPreRoll
+        }
+        if (this.params.mediaCacheMotionPostRoll !== undefined) {
+            command['mediaCacheMotionPostRoll'] = this.params.mediaCacheMotionPostRoll
+        }
         // record the source into a Dataset API dataset (AIW-236, spec 029)
         if (this.params.dataset !== undefined) {
             command['dataset'] = datasetMember(this.params.dataset)

@@ -4,7 +4,7 @@ import { LocalAuth, resolveAuth } from '../options'
 import { WorkerOptions } from '../worker/worker_options'
 import { AssetUuidSource, ComponentParams, FileSource, PathSource, Pop, ProcessParams, ProcessRequest, ResultStream, Source, StreamSource, WorkerSession, validatePop, validateTargetResolution } from '../worker/worker_types'
 import { validateSourceOutputs } from './outputs'
-import { datasetProblem, DatasetRecordingStatus } from './dataset'
+import { datasetProblem, DatasetRecordingStatus, motionOnlyProblem } from './dataset'
 import { RelayConfigurationError } from './relay'
 import { validateCamera } from '../camera'
 import { WorkerBackend, WorkerContext, WorkerWork } from './worker_backend'
@@ -23,6 +23,9 @@ const PROCESS_PARAMS_MEMBERS: Record<keyof ProcessParams, true> = {
     rtspForceNonCompliantUrl: true,
     mediaCacheSeconds: true,
     mediaCacheReencode: true,
+    mediaCacheMotionOnly: true,
+    mediaCacheMotionPreRoll: true,
+    mediaCacheMotionPostRoll: true,
     dataset: true,
     outputs: true,
     events: true,
@@ -160,7 +163,7 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
     public async process(param1: any, param2?: any): Promise<ResultStream> {
         if ((param1 as ProcessRequest).source !== undefined) {
             const request = param1 as ProcessRequest
-            this.validateProcessParams(request, isImageUpload(request.source), { asset: (request.source as AssetUuidSource).assetUuid !== undefined })
+            this.validateProcessParams(request, isImageUpload(request.source), { asset: (request.source as AssetUuidSource).assetUuid !== undefined, group: false })
             return await this.submit({ kind: 'source', source: request.source, params: request })
         } else {
             // an object with ProcessParams members and no source would be taken as the V1 source, and every member dropped
@@ -180,7 +183,7 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
      * concurrency limit is acquired, so a request that can never be sent
      * does not hold a slot.
      */
-    private validateProcessParams(params: ProcessParams, still: boolean, source: { asset: boolean }): void {
+    private validateProcessParams(params: ProcessParams, still: boolean, source: { asset: boolean; group: boolean }): void {
         // the cloud delivers the outputs of pipeline mode and of a relayed pipeline
         validateSourceOutputs(params.outputs, params.events, { cloud: this.options().isPipelineMode === true || this.options().relay === true, still })
         if (params.camera !== undefined) {
@@ -196,13 +199,17 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
                 throw new PipelineCommandError('invalid_request', problem)
             }
         }
+        const motionProblem = motionOnlyProblem(params, source.group)
+        if (motionProblem !== null) {
+            throw new PipelineCommandError('invalid_request', motionProblem)
+        }
     }
 
     public async uploadGroup(paths: string[], params: ProcessParams = {}): Promise<ResultStream> {
         if (paths.length === 0) {
             throw new Error('upload group requires at least one path')
         }
-        this.validateProcessParams(params, true, { asset: false })
+        this.validateProcessParams(params, true, { asset: false, group: true })
         return await this.submit({ kind: 'uploadGroup', paths, params })
     }
 
@@ -213,7 +220,7 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
         if (mimeTypes !== undefined && mimeTypes.length !== streams.length) {
             throw new Error('mimeTypes must have the same length as streams')
         }
-        this.validateProcessParams(params, true, { asset: false })
+        this.validateProcessParams(params, true, { asset: false, group: true })
         return await this.submit({ kind: 'uploadStreamGroup', streams, mimeTypes, params })
     }
 
@@ -221,7 +228,7 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
         if (urls.length === 0) {
             throw new Error('load from group requires at least one url')
         }
-        this.validateProcessParams(params, true, { asset: false })
+        this.validateProcessParams(params, true, { asset: false, group: true })
         return await this.submit({ kind: 'loadFromGroup', urls, params })
     }
 

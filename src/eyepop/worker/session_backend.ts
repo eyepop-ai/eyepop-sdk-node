@@ -136,6 +136,7 @@ export class SessionBackend implements WorkerBackend {
 
     // An upload ignores mediaCacheReencode; the endpoint says so once.
     private _warnedUploadReencode = false
+    private _warnedUploadMotionOnly = false
 
     constructor(private readonly ctx: WorkerContext) {}
 
@@ -143,6 +144,10 @@ export class SessionBackend implements WorkerBackend {
         if (params.mediaCacheReencode !== undefined && !this._warnedUploadReencode) {
             this._warnedUploadReencode = true
             this.ctx.logger.warn('mediaCacheReencode has no effect for an upload on a worker session; it applies to a url or an asset source')
+        }
+        if ((params.mediaCacheMotionOnly !== undefined || params.mediaCacheMotionPreRoll !== undefined || params.mediaCacheMotionPostRoll !== undefined) && !this._warnedUploadMotionOnly) {
+            this._warnedUploadMotionOnly = true
+            this.ctx.logger.warn('mediaCacheMotionOnly, mediaCacheMotionPreRoll and mediaCacheMotionPostRoll have no effect for an upload on a worker session; they apply to a url or an asset source')
         }
     }
 

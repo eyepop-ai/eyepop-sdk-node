@@ -6,6 +6,9 @@
 
 - **The motion detection parameters say what they do and which way to turn them.** `MotionDetectConfig` and `SourceDefaults` carry doc comments for `motionDetect`, `motionSensitivity`, `motionThreshold`, `motionGap`, `motionGridX` and `motionGridY`, and the README says what `motionSensitivity` does: higher reacts to smaller changes, and a lower value such as 0.6 ignores rain or image noise at night. It defaults to 0.75 (eyepop-pipeline#541; was 0.5). The webpack example labels its radio group "Motion sensitivity". **Client impact:** documentation only; nothing is sent differently, and an unset parameter still takes the worker's default.
 
+### Added
+- **Record only around motion** (eyepop-pipeline#538): `mediaCacheMotionOnly`, `mediaCacheMotionPreRoll` and `mediaCacheMotionPostRoll` on the source params, each sent only when set. `mediaCacheMotionOnly: true` records only around motion (eyepop-pipeline#538): a recorded span runs from motion begin minus `mediaCacheMotionPreRoll` (0 to 60 s, the server's default is 2) to motion finish plus `mediaCacheMotionPostRoll` (0 to 60 s, unset it is the motion gap), and an idle camera writes no segments. It needs `motionDetect`, `mediaCacheReencode: true` and a source that records (`mediaCacheSeconds` or `dataset`); the rolls need `mediaCacheMotionOnly`; a group takes none. Each mistake rejects with `PipelineCommandError` `invalid_request` before anything is sent. A worker session sends the members for a url or an asset and, for an upload, ignores them with a one-time warning (its upload routes take none, as with `mediaCacheReencode`). Needs a worker with eyepop-pipeline#539 and the matching eyepop-instance change; an older server refuses the members as unknown.
+
 ## [4.11.0] - 2026-12-23
 
 ### Added

@@ -136,6 +136,8 @@ Set it once for every source with `pop.defaults` instead — see [Composable Pop
 
 A source with `mediaCacheSeconds`, or with `dataset` ([below](#recording-to-a-dataset)), is recorded to the media cache, and its job's `mediaId` names the recording once the source starts. The endpoint reads it back by that `mediaId`: in pipeline mode from the pipeline API, on a worker session from the session's instance. A recording outlives its job, its socket and its session; once a session has ended, read its `mediaId` with a pipeline mode endpoint of the same account.
 
+`mediaCacheMotionOnly: true` records only around motion (eyepop-pipeline#538): a recorded span runs from motion begin minus `mediaCacheMotionPreRoll` (0 to 60 s, the server's default is 2) to motion finish plus `mediaCacheMotionPostRoll` (0 to 60 s, unset it is the motion gap), and an idle camera writes no segments. It needs `motionDetect`, `mediaCacheReencode: true` and a source that records (`mediaCacheSeconds` or `dataset`); the rolls need `mediaCacheMotionOnly`; a group takes none. Each mistake rejects with `PipelineCommandError` `invalid_request` before anything is sent. A worker session sends the members for a url or an asset and, for an upload, ignores them with a one-time warning (its upload routes take none, as with `mediaCacheReencode`). Needs a worker with eyepop-pipeline#539 and the matching eyepop-instance change; an older server refuses the members as unknown.
+
 ```typescript
 const results = await endpoint.process({
     source: { url: 'rtsp://camera.example.com/stream1' },
