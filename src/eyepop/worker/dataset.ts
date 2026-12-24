@@ -240,7 +240,7 @@ export const MOTION_ROLL_MAX_SECONDS = 60
 
 /**
  * Why the motion options cannot be sent as given, or `null` when they can (eyepop-pipeline#538): what every server
- * refuses as `invalid_request`. The pre-roll and the post-roll, 0 to 60 s, confine inference to the frames around
+ * refuses as `invalid_request`. The pre-roll and the post-roll (counted from when motion is over), 0 to 60 s, confine inference to the frames around
  * motion and need `motionDetect` on. `mediaCacheMotionOnly` records only those spans and needs `motionDetect` on,
  * `mediaCacheReencode: true` and a source that records (`mediaCacheSeconds` or `dataset`); a group takes none of it.
  */

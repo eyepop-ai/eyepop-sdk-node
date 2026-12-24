@@ -655,7 +655,7 @@ export interface ProcessParams {
     mediaCacheReencode?: boolean | undefined
     /**
      * Record to the media cache only around motion (eyepop-pipeline#538): a recorded span runs from motion begin minus
-     * `motionPreRoll` to motion finish plus `motionPostRoll` (whole frames, before the roi), and an idle camera writes
+     * `motionPreRoll` to motion over plus `motionPostRoll` (whole frames, before the roi), and an idle camera writes
      * no segments.
      * Needs `motionDetect`, `mediaCacheReencode: true` and a source that records (`mediaCacheSeconds` or `dataset`); a
      * group takes it not. Each mistake is refused with `PipelineCommandError` `invalid_request` before anything is sent.
@@ -671,8 +671,9 @@ export interface ProcessParams {
      */
     motionPreRoll?: number | undefined
     /**
-     * Seconds after motion finishes through which frames still go to inference and, with `mediaCacheMotionOnly`, into
-     * the recording, 0 to 60; needs `motionDetect`. Unset, the server uses the motion gap.
+     * Seconds after motion is over (the motion gap, `motionGap`, after the last movement) through which frames still go
+     * to inference and, with `mediaCacheMotionOnly`, into the recording, 0 to 60; needs `motionDetect`. The server's
+     * default is 0.
      */
     motionPostRoll?: number | undefined
     /**
