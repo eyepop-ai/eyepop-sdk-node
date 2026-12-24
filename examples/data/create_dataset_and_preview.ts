@@ -54,7 +54,7 @@ const candidate_labels = process.argv[3].split(',')
                 const auto_annotate_params: AutoAnnotateParams = {
                     candidate_labels: candidate_labels,
                 }
-                const prediction = await endpoint.previewAutoAnnotateAsset(asset.uuid, 'grounding_dino_base', auto_annotate_params)
+                const prediction = await endpoint.previewAutoAnnotateAsset(asset.uuid, 'eyepop.grounding-dino.detect:latest', auto_annotate_params)
                 logger.info('prediction: %s', JSON.stringify(prediction))
             } finally {
                 endpoint.removeAllDatasetEventHandlers(dataset.uuid)

@@ -6,7 +6,7 @@ import sampleAssets from './sample_assets.json'
 
 const logger = pino({ level: 'info', name: 'eyepop-example' })
 
-const auto_annotate: string = 'grounding_dino_base'
+const auto_annotate: string = 'eyepop.grounding-dino.detect:latest'
 const auto_annotate_params: AutoAnnotateParams = {
     candidate_labels: ['person', 'car', 'toy'],
 }
