@@ -240,11 +240,12 @@ export const MOTION_ROLL_MAX_SECONDS = 60
 
 /**
  * Why the motion options cannot be sent as given, or `null` when they can: what every server refuses as
- * `invalid_request`. The pre-roll and the post-roll (counted from when motion is over), 0 to 60 s, confine inference
- * to the frames around motion and need `motionDetect` on; each is the source's own member, or else the one in its
- * `motionDetect`. `recordMotionOnly` records only those spans and needs `motionDetect` on and a source that records
+ * `invalid_request`, as far as it can be told without the Pop. The pre-roll and the post-roll (counted from when
+ * motion is over), 0 to 60 s, confine inference to the frames around motion; each is the source's own member, or else
+ * the one in its `motionDetect`. `recordMotionOnly` records only those spans and needs a source that records
  * (`mediaCacheSeconds` or `dataset`); it turns re-encoding on by itself, so only `mediaCacheReencode: false` is
- * refused with it. A group takes none of them, `recordMotionOnly: false` included.
+ * refused with it. A group takes none of them, `recordMotionOnly: false` included. All of them need motion detection,
+ * which the Pop's `defaults` may turn on, so the server checks that.
  */
 export function motionOnlyProblem(params: ProcessParams, group: boolean): string | null {
     // only an unset roll falls back: a null is sent as it is, so it is checked as it is
@@ -261,15 +262,8 @@ export function motionOnlyProblem(params: ProcessParams, group: boolean): string
             return `${name} ${JSON.stringify(value)} is out of range: it is 0 to ${MOTION_ROLL_MAX_SECONDS} seconds`
         }
     }
-    const motion = !!params.motionDetect && params.motionDetect.motionDetect !== false
-    if ((pre !== undefined || post !== undefined) && !motion) {
-        return 'motionPreRoll and motionPostRoll need motionDetect: they are the frames around motion'
-    }
     if (params.recordMotionOnly !== true) {
         return null
-    }
-    if (!motion) {
-        return 'recordMotionOnly needs motionDetect: it records around motion'
     }
     if (params.mediaCacheReencode === false) {
         return 'recordMotionOnly needs re-encoding: motion-only recording cannot be done with mediaCacheReencode: false, leave it unset'

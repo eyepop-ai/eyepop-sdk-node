@@ -445,19 +445,28 @@ describe('pipeline mode (SDK-27)', () => {
         expect(second).toMatchObject({ motionPreRoll: 1, motionPostRoll: 4 })
     })
 
+    test.each([
+        ['recordMotionOnly', { recordMotionOnly: true, mediaCacheSeconds: 600 }],
+        ['the rolls', { motionPreRoll: 1, motionPostRoll: 2 }],
+    ])('%s goes without motionDetect on the source: the Pop may turn motion detection on', async (_name, params) => {
+        const ep = endpoint()
+        await ep.connect()
+        await ep.changePop({ components: [], defaults: { motionDetect: true } })
+        await all(await ep.process({ source: { url: 'https://videos.example/a.mp4' }, ...params }))
+        await ep.disconnect()
+        const [first] = sources(only()) as [Record<string, any>]
+        expect(first).toMatchObject(params)
+        expect(first).not.toHaveProperty('motionDetect')
+    })
+
     // Each refusal is pinned to its member by a request that differs only there and is accepted
     const motion = { motionDetect: true }
     const recorded = { recordMotionOnly: true, mediaCacheReencode: true, mediaCacheSeconds: 600 }
     test.each([
-        ['without motion detection', { ...recorded }, { ...recorded, motionDetect: motion }],
-        ['with motion detection off', { ...recorded, motionDetect: { motionDetect: false } }, { ...recorded, motionDetect: motion }],
         ['with re-encoding off', { ...recorded, motionDetect: motion, mediaCacheReencode: false }, { ...recorded, motionDetect: motion }],
         ['on a source that does not record', { ...recorded, motionDetect: motion, mediaCacheSeconds: undefined }, { ...recorded, motionDetect: motion }],
         ['a pre-roll in motionDetect above 60', { motionDetect: { motionDetect: true, motionPreRoll: 61 } }, { motionDetect: { motionDetect: true, motionPreRoll: 60 } }],
-        ['a post-roll in motionDetect with motion detection off', { motionDetect: { motionDetect: false, motionPostRoll: 1 } }, { motionDetect: { motionDetect: true, motionPostRoll: 1 } }],
         ['a null pre-roll beside one in motionDetect', { motionDetect: { motionDetect: true, motionPreRoll: 2 }, motionPreRoll: null }, { motionDetect: { motionDetect: true, motionPreRoll: 2 } }],
-        ['a pre-roll without motion detection', { motionPreRoll: 1 }, { motionPreRoll: 1, motionDetect: motion }],
-        ['a post-roll with motion detection off', { motionDetect: { motionDetect: false }, recordMotionOnly: false, motionPostRoll: 1 }, { motionDetect: motion, recordMotionOnly: false, motionPostRoll: 1 }],
         ['a pre-roll below 0', { ...recorded, motionDetect: motion, motionPreRoll: -1 }, { ...recorded, motionDetect: motion, motionPreRoll: 0 }],
         ['a post-roll above 60', { ...recorded, motionDetect: motion, motionPostRoll: 61 }, { ...recorded, motionDetect: motion, motionPostRoll: 60 }],
     ])('motion-only recording %s is refused before anything is sent', async (_name, params, accepted) => {

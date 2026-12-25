@@ -6,7 +6,7 @@
 
 ### Changed
 
-- **`mediaCacheMotionOnly` is now `recordMotionOnly`**: it also governs dataset recordings. The old name is removed, not aliased. `recordMotionOnly: true` turns re-encoding on by itself, so `mediaCacheReencode` can be left unset; only `mediaCacheReencode: false` with it is refused. **Client impact:** rename the member. Needs a worker release that knows `recordMotionOnly`; an older server refuses it as unknown.
+- **`mediaCacheMotionOnly` is now `recordMotionOnly`**: it also governs dataset recordings. The old name is removed, not aliased. `recordMotionOnly: true` turns re-encoding on by itself, so `mediaCacheReencode` can be left unset; only `mediaCacheReencode: false` with it is refused. The SDK no longer refuses it, or a roll, for want of `motionDetect` on the source: the Pop's `defaults` may turn motion detection on, so the server checks that. **Client impact:** rename the member. Needs a worker release that knows `recordMotionOnly`; an older server refuses it as unknown.
 
 ### Added
 

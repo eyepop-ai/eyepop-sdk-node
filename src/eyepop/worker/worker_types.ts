@@ -440,12 +440,12 @@ export interface SourceDefaults {
     motionGridY?: number
     /**
      * Seconds before motion begins from which frames go to inference and, with `recordMotionOnly`, into the
-     * recording, 0 to 60 (default 0.5). Needs `motionDetect`.
+     * recording, 0 to 60 (default 0.5). Needs motion detection.
      */
     motionPreRoll?: number
     /**
      * Seconds after motion is over (`motionGap` seconds after the last movement) through which frames still go to
-     * inference and, with `recordMotionOnly`, into the recording, 0 to 60 (default 0). Needs `motionDetect`.
+     * inference and, with `recordMotionOnly`, into the recording, 0 to 60 (default 0). Needs motion detection.
      */
     motionPostRoll?: number
 }
@@ -579,12 +579,12 @@ export interface MotionDetectConfig {
     motionGridY?: number
     /**
      * Seconds before motion begins from which frames go to inference and, with `recordMotionOnly`, into the
-     * recording, 0 to 60 (default 0.5). Needs `motionDetect`.
+     * recording, 0 to 60 (default 0.5). Needs motion detection.
      */
     motionPreRoll?: number
     /**
      * Seconds after motion is over (`motionGap` seconds after the last movement) through which frames still go to
-     * inference and, with `recordMotionOnly`, into the recording, 0 to 60 (default 0). Needs `motionDetect`.
+     * inference and, with `recordMotionOnly`, into the recording, 0 to 60 (default 0). Needs motion detection.
      */
     motionPostRoll?: number
 }
@@ -678,7 +678,7 @@ export interface ProcessParams {
      * Record only around motion, to the media cache or a dataset: a recorded span runs from motion begin minus
      * `motionPreRoll` to motion over plus `motionPostRoll` (whole frames, before the roi), and an idle camera writes
      * no segments. Default false.
-     * Needs `motionDetect` and a source that records (`mediaCacheSeconds` or `dataset`). It re-encodes the recording,
+     * Needs motion detection, on the source or in the Pop's `defaults` (the server refuses it without), and a source that records (`mediaCacheSeconds` or `dataset`). It re-encodes the recording,
      * as `mediaCacheReencode` does, so only `mediaCacheReencode: false` is refused with it. A group takes neither this
      * nor the two rolls, `false` included. Each mistake is refused with `PipelineCommandError` `invalid_request`
      * before anything is sent. Pipeline mode and a worker session's url or asset source send it; a session's upload
@@ -689,13 +689,13 @@ export interface ProcessParams {
     recordMotionOnly?: boolean | undefined
     /**
      * Seconds before motion begins from which frames go to inference and, with `recordMotionOnly`, into the
-     * recording, 0 to 60; needs `motionDetect`. Wins over `motionDetect.motionPreRoll` and the Pop's `defaults`.
+     * recording, 0 to 60; needs motion detection, on the source or in the Pop's `defaults`. Wins over `motionDetect.motionPreRoll` and the Pop's `defaults`.
      * Every frame passes until motion detection first decides. The server's default is 0.5.
      */
     motionPreRoll?: number | undefined
     /**
      * Seconds after motion is over (the motion gap, `motionGap`, after the last movement) through which frames still go
-     * to inference and, with `recordMotionOnly`, into the recording, 0 to 60; needs `motionDetect`. Wins over
+     * to inference and, with `recordMotionOnly`, into the recording, 0 to 60; needs motion detection, on the source or in the Pop's `defaults`. Wins over
      * `motionDetect.motionPostRoll` and the Pop's `defaults`. The server's default is 0.
      */
     motionPostRoll?: number | undefined
