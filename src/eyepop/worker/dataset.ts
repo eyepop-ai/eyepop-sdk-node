@@ -247,8 +247,9 @@ export const MOTION_ROLL_MAX_SECONDS = 60
  * refused with it. A group takes none of them, `recordMotionOnly: false` included.
  */
 export function motionOnlyProblem(params: ProcessParams, group: boolean): string | null {
-    const pre = params.motionPreRoll ?? params.motionDetect?.motionPreRoll
-    const post = params.motionPostRoll ?? params.motionDetect?.motionPostRoll
+    // only an unset roll falls back: a null is sent as it is, so it is checked as it is
+    const pre = params.motionPreRoll !== undefined ? params.motionPreRoll : params.motionDetect?.motionPreRoll
+    const post = params.motionPostRoll !== undefined ? params.motionPostRoll : params.motionDetect?.motionPostRoll
     if (params.recordMotionOnly === undefined && pre === undefined && post === undefined) {
         return null
     }

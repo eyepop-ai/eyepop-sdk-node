@@ -410,7 +410,7 @@ describe('pipeline mode (SDK-27)', () => {
         expect(second['recordMotionOnly']).toBe(true)
         expect(second).not.toHaveProperty('motionPreRoll')
         expect(second).not.toHaveProperty('motionPostRoll')
-        expect(Object.keys(third).filter(key => key.startsWith('mediaCacheMotion'))).toEqual([])
+        expect(third).not.toHaveProperty('recordMotionOnly')
     })
 
     test('the rolls alone need only motionDetect and no recording (eyepop-pipeline#538)', async () => {
@@ -455,6 +455,7 @@ describe('pipeline mode (SDK-27)', () => {
         ['on a source that does not record', { ...recorded, motionDetect: motion, mediaCacheSeconds: undefined }, { ...recorded, motionDetect: motion }],
         ['a pre-roll in motionDetect above 60', { motionDetect: { motionDetect: true, motionPreRoll: 61 } }, { motionDetect: { motionDetect: true, motionPreRoll: 60 } }],
         ['a post-roll in motionDetect with motion detection off', { motionDetect: { motionDetect: false, motionPostRoll: 1 } }, { motionDetect: { motionDetect: true, motionPostRoll: 1 } }],
+        ['a null pre-roll beside one in motionDetect', { motionDetect: { motionDetect: true, motionPreRoll: 2 }, motionPreRoll: null }, { motionDetect: { motionDetect: true, motionPreRoll: 2 } }],
         ['a pre-roll without motion detection', { motionPreRoll: 1 }, { motionPreRoll: 1, motionDetect: motion }],
         ['a post-roll with motion detection off', { motionDetect: { motionDetect: false }, recordMotionOnly: false, motionPostRoll: 1 }, { motionDetect: motion, recordMotionOnly: false, motionPostRoll: 1 }],
         ['a pre-roll below 0', { ...recorded, motionDetect: motion, motionPreRoll: -1 }, { ...recorded, motionDetect: motion, motionPreRoll: 0 }],
