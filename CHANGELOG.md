@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [4.12.0] - 2026-12-25
+
 ### Changed
 
 - **The motion detection parameters say what they do and which way to turn them.** `MotionDetectConfig` and `SourceDefaults` carry doc comments for `motionDetect`, `motionSensitivity`, `motionThreshold`, `motionGap`, `motionGridX` and `motionGridY`, and the README says what `motionSensitivity` does: higher reacts to smaller changes, and a lower value such as 0.6 ignores rain or image noise at night. It defaults to 0.75 (eyepop-pipeline#541; was 0.5). The webpack example labels its radio group "Motion sensitivity". **Client impact:** documentation only; nothing is sent differently, and an unset parameter still takes the worker's default.
