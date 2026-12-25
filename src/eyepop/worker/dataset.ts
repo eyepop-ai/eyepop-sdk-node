@@ -1,6 +1,4 @@
 /**
- * Recording a source into a Dataset API dataset (AIW-236; eyepop-instance ADR-0038, spec 029, AIW-229).
- *
  * A source may carry `dataset`: the server records it to the media cache and keeps it, with every prediction made on
  * it, for the dataset uploader to upload into the dataset. Pipeline mode sends it on the socket's `setSource`; a
  * worker session (a relayed pipeline's included) on the instance's source: the body of a url, asset or media stream
@@ -117,8 +115,8 @@ export interface DatasetTarget {
 /**
  * Why `dataset` cannot be sent as given, or `null` when it can: what the servers refuse as `invalid_request` in
  * every mode, `dataset` on an `assetUuid` source (its media is a Dataset API asset already), a uuid that does not parse, a bad `popName`, `streamId` or `streamName` (or a `streamName` without a `streamId`) and `mediaCacheSeconds` below 600. A group is not refused: pipeline mode and a session's
- * `loadFromGroup` record it from eyepop-worker v4.34.22 on, a session's multipart `uploadGroup` and `uploadStreamGroup`
- * with `dataset` from eyepop-worker 4.34.25 on (the instance takes `dataset` on a multipart group from then), and an
+ * `loadFromGroup` record it from worker v4.34.22 on, a session's multipart `uploadGroup` and `uploadStreamGroup`
+ * with `dataset` from worker 4.34.25 on (the instance takes `dataset` on a multipart group from then), and an
  * older server refuses it itself with `invalid_request`. A session records only on an on-premise instance started
  * with dataset recording on (`eyepop instance init --dataset-recording on`), which uploads with its own key; a cloud
  * session refuses any source with `dataset` as `dataset_not_configured`, so record through pipeline mode there.
@@ -239,41 +237,37 @@ export function datasetMember(dataset: DatasetRecording): Record<string, unknown
 export const MOTION_ROLL_MAX_SECONDS = 60
 
 /**
- * Why the motion options cannot be sent as given, or `null` when they can (eyepop-pipeline#538): what every server
- * refuses as `invalid_request`. The pre-roll and the post-roll (counted from when motion is over), 0 to 60 s, confine inference to the frames around
- * motion and need `motionDetect` on. `mediaCacheMotionOnly` records only those spans and needs `motionDetect` on,
- * `mediaCacheReencode: true` and a source that records (`mediaCacheSeconds` or `dataset`); a group takes none of them, `mediaCacheMotionOnly: false`
- * included.
+ * Why the motion options cannot be sent as given, or `null` when they can: what every server refuses as
+ * `invalid_request`, as far as it can be told without the Pop. The pre-roll and the post-roll (counted from when
+ * motion is over), 0 to 60 s, confine inference to the frames around motion; each is the source's own member, or else
+ * the one in its `motionDetect`. `recordMotionOnly` records only those spans and needs a source that records
+ * (`mediaCacheSeconds` or `dataset`); it turns re-encoding on by itself, so only `mediaCacheReencode: false` is
+ * refused with it. A group takes none of them, `recordMotionOnly: false` included. All of them need motion detection,
+ * which the Pop's `defaults` may turn on, so the server checks that.
  */
 export function motionOnlyProblem(params: ProcessParams, group: boolean): string | null {
-    const pre = params.motionPreRoll
-    const post = params.motionPostRoll
-    if (params.mediaCacheMotionOnly === undefined && pre === undefined && post === undefined) {
+    // only an unset roll falls back: a null is sent as it is, so it is checked as it is
+    const pre = params.motionPreRoll !== undefined ? params.motionPreRoll : params.motionDetect?.motionPreRoll
+    const post = params.motionPostRoll !== undefined ? params.motionPostRoll : params.motionDetect?.motionPostRoll
+    if (params.recordMotionOnly === undefined && pre === undefined && post === undefined) {
         return null
     }
     if (group) {
-        return 'a group takes no mediaCacheMotionOnly, motionPreRoll or motionPostRoll: a group is still images'
+        return 'a group takes no recordMotionOnly, motionPreRoll or motionPostRoll: a group is still images'
     }
     for (const [name, value] of [['motionPreRoll', pre], ['motionPostRoll', post]] as const) {
         if (value !== undefined && !(typeof value === 'number' && value >= 0 && value <= MOTION_ROLL_MAX_SECONDS)) {
             return `${name} ${JSON.stringify(value)} is out of range: it is 0 to ${MOTION_ROLL_MAX_SECONDS} seconds`
         }
     }
-    const motion = !!params.motionDetect && params.motionDetect.motionDetect !== false
-    if ((pre !== undefined || post !== undefined) && !motion) {
-        return 'motionPreRoll and motionPostRoll need motionDetect: they are the frames around motion'
-    }
-    if (params.mediaCacheMotionOnly !== true) {
+    if (params.recordMotionOnly !== true) {
         return null
     }
-    if (!motion) {
-        return 'mediaCacheMotionOnly needs motionDetect: it records around motion'
-    }
-    if (params.mediaCacheReencode !== true) {
-        return 'mediaCacheMotionOnly needs mediaCacheReencode: true: a span starts with a keyframe of its own only when the recording is re-encoded'
+    if (params.mediaCacheReencode === false) {
+        return 'recordMotionOnly needs re-encoding: motion-only recording cannot be done with mediaCacheReencode: false, leave it unset'
     }
     if (params.mediaCacheSeconds === undefined && params.dataset === undefined) {
-        return 'mediaCacheMotionOnly needs a source that records: set mediaCacheSeconds or dataset'
+        return 'recordMotionOnly needs a source that records: set mediaCacheSeconds or dataset'
     }
     return null
 }

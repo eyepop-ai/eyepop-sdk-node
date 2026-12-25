@@ -67,20 +67,20 @@ export interface StreamSource {
      * A live upload: media that runs until it is stopped, such as a camera's MPEG-TS, rather than a file with an
      * end. The pipeline drops frames it cannot keep up with instead of falling behind, and does not pace it to its
      * timestamps unless it says `paced`: a stream sent as it is captured keeps no sender stall as latency
-     * (AIW-201). A worker session sends it as `isLive`.
+     * A worker session sends it as `isLive`.
      */
     readonly live?: boolean | undefined
     /**
      * A live upload the pipeline paces to its own timestamps: set it for a recording sent as live, which unpaced
      * plays as fast as it uploads. Off by default. Needs `live: true` when true, and cannot be set to the same value
      * as `realTime` (`realTime` is its opposite); either is refused with a `PipelineCommandError` `invalid_request` before anything is sent. In pipeline mode a
-     * pipeline API from before eyepop-pipeline#507 refuses it, and the upload goes again without it (that API paces
-     * it anyway); a worker session sends it as `paced`, and an instance from before eyepop-instance#856 ignores it
+     * pipeline API older than the `paced` member refuses it, and the upload goes again without it (that API paces
+     * it anyway); a worker session sends it as `paced`, and an instance older than the `paced` member ignores it
      * and paces every live upload.
      */
     readonly paced?: boolean | undefined
     /**
-     * @deprecated A live upload is no longer paced unless it says `paced` (AIW-201). `realTime: true` is the same as
+     * @deprecated A live upload is no longer paced unless it says `paced`. `realTime: true` is the same as
      * leaving `paced` unset; `realTime: false` on a live upload is the same as `paced: true`. Set together with
      * `paced` to the same value, it contradicts it and is refused. Needs `live: true` when true.
      */
@@ -119,7 +119,7 @@ export interface ResultStream extends AsyncIterable<Prediction> {
      * The recording's id, on a stream whose source records to the media cache (`mediaCacheSeconds` or `dataset`): an opaque
      * string to pass back unchanged to the endpoint's `mediaRange`, `mediaFrame` and `mediaClip`. In pipeline mode
      * it comes with the source's start (`v1.`), on a worker session with the `recording` event that starts the
-     * source's result stream (`v2.`, eyepop-instance spec 025). Undefined until then and for a source that does not
+     * source's result stream (`v2.`). Undefined until then and for a source that does not
      * record.
      */
     readonly mediaId?: string | undefined
@@ -323,6 +323,7 @@ export interface TrackingComponent extends BaseComponent {
     measurementNoiseCy?: number
     measurementNoiseArea?: number
     measurementNoiseAspectRatio?: number
+    /** How the tracker expects an object to move; not a motion detection setting. */
     motionModel?: MotionModel
     downweightLowConfidenceDetections?: boolean
     classBeta?: number
@@ -437,6 +438,16 @@ export interface SourceDefaults {
      * Grid cells down, 8 to 32 (default 10). A finer grid catches smaller or more distant objects.
      */
     motionGridY?: number
+    /**
+     * Seconds before motion begins from which frames go to inference and, with `recordMotionOnly`, into the
+     * recording, 0 to 60 (default 0.5). Needs motion detection.
+     */
+    motionPreRoll?: number
+    /**
+     * Seconds after motion is over (`motionGap` seconds after the last movement) through which frames still go to
+     * inference and, with `recordMotionOnly`, into the recording, 0 to 60 (default 0). Needs motion detection.
+     */
+    motionPostRoll?: number
 }
 
 export interface Pop {
@@ -566,6 +577,16 @@ export interface MotionDetectConfig {
      * Grid cells down, 8 to 32 (default 10). A finer grid catches smaller or more distant objects.
      */
     motionGridY?: number
+    /**
+     * Seconds before motion begins from which frames go to inference and, with `recordMotionOnly`, into the
+     * recording, 0 to 60 (default 0.5). Needs motion detection.
+     */
+    motionPreRoll?: number
+    /**
+     * Seconds after motion is over (`motionGap` seconds after the last movement) through which frames still go to
+     * inference and, with `recordMotionOnly`, into the recording, 0 to 60 (default 0). Needs motion detection.
+     */
+    motionPostRoll?: number
 }
 
 /**
@@ -643,7 +664,7 @@ export interface ProcessParams {
      * Record the source to the media cache and keep its last this many seconds, on a worker session and in
      * pipeline mode alike. At most the server's maximum, one day by default. In pipeline mode the job's
      * `mediaId` names the recording once the source starts; the pipeline API refuses it without a media cache
-     * and for a token that names no account. A group records too, from eyepop-worker v4.34.22 (see `dataset`).
+     * and for a token that names no account. A group records too, from worker v4.34.22 (see `dataset`).
      */
     mediaCacheSeconds?: number | undefined
     /**
@@ -654,40 +675,41 @@ export interface ProcessParams {
      */
     mediaCacheReencode?: boolean | undefined
     /**
-     * Record to the media cache only around motion (eyepop-pipeline#538): a recorded span runs from motion begin minus
+     * Record only around motion, to the media cache or a dataset: a recorded span runs from motion begin minus
      * `motionPreRoll` to motion over plus `motionPostRoll` (whole frames, before the roi), and an idle camera writes
-     * no segments.
-     * Needs `motionDetect`, `mediaCacheReencode: true` and a source that records (`mediaCacheSeconds` or `dataset`); a
-     * group takes none of the three, `false` included. Each mistake is refused with `PipelineCommandError`
-     * `invalid_request` before anything is sent. Pipeline mode and a worker session's url or asset source send it; a
-     * session's upload routes take none of the three, so an upload ignores them unchecked and the endpoint logs a
-     * warning once. Needs a worker with eyepop-pipeline#539 and
-     * the matching eyepop-instance change: an older server refuses the member as unknown.
+     * no segments. Default false.
+     * Needs motion detection, on the source or in the Pop's `defaults` (the server refuses it without), and a source that records (`mediaCacheSeconds` or `dataset`). It re-encodes the recording,
+     * as `mediaCacheReencode` does, so only `mediaCacheReencode: false` is refused with it. A group takes neither this
+     * nor the two rolls, `false` included. Each mistake is refused with `PipelineCommandError` `invalid_request`
+     * before anything is sent. Pipeline mode and a worker session's url or asset source send it; a session's upload
+     * routes do not take it or the two rolls below, so an upload ignores them unchecked and the endpoint logs a
+     * warning once. Needs a worker release that knows `recordMotionOnly`: an older server refuses the member as
+     * unknown.
      */
-    mediaCacheMotionOnly?: boolean | undefined
+    recordMotionOnly?: boolean | undefined
     /**
-     * Seconds before motion begins from which frames go to inference and, with `mediaCacheMotionOnly`, into the
-     * recording, 0 to 60; needs `motionDetect`. Every frame passes until motion detection first decides. The server's
-     * default is 0.5.
+     * Seconds before motion begins from which frames go to inference and, with `recordMotionOnly`, into the
+     * recording, 0 to 60; needs motion detection, on the source or in the Pop's `defaults`. Wins over `motionDetect.motionPreRoll` and the Pop's `defaults`.
+     * Every frame passes until motion detection first decides. The server's default is 0.5.
      */
     motionPreRoll?: number | undefined
     /**
      * Seconds after motion is over (the motion gap, `motionGap`, after the last movement) through which frames still go
-     * to inference and, with `mediaCacheMotionOnly`, into the recording, 0 to 60; needs `motionDetect`. The server's
-     * default is 0.
+     * to inference and, with `recordMotionOnly`, into the recording, 0 to 60; needs motion detection, on the source or in the Pop's `defaults`. Wins over
+     * `motionDetect.motionPostRoll` and the Pop's `defaults`. The server's default is 0.
      */
     motionPostRoll?: number | undefined
     /**
-     * Record the source into a Dataset API dataset (AIW-236; eyepop-instance spec 029): its recording, cut into
+     * Record the source into a Dataset API dataset: its recording, cut into
      * chunks, becomes the dataset's assets and, with `annotate` (the default), every prediction made on it their
      * annotations, labelled `pop:<popName>`. The source records to the media cache as with `mediaCacheSeconds`, for
      * 3600 s when that is unset, and the job's `mediaId` names the recording; read how its upload is doing with
      * `WorkerEndpoint.datasetStatus(mediaId)`. The dataset uploader uploads after the fact; nothing on the source's
      * path waits for it.
      *
-     * Pipeline mode sends it on `setSource` (eyepop-worker 4.34.16 or later). A worker session, a relayed pipeline's
+     * Pipeline mode sends it on `setSource` (worker 4.34.16 or later). A worker session, a relayed pipeline's
      * included, sends it with the same shape on the instance's source: in the body of a url, asset or media stream
-     * source, and as a `dataset` JSON part of an upload; the instance takes it from AIW-229 on. Refused with
+     * source, and as a `dataset` JSON part of an upload; an older instance does not take it. Refused with
      * `PipelineCommandError` `invalid_request` before anything is sent, in either mode: with
      * `mediaCacheSeconds` below 600, a `uuid` that is not a uuid, a `popName` outside the Dataset API's grammar or
      * over 128 bytes, a `streamId` or `streamName` over 255 characters or with a control character, or a
@@ -697,8 +719,8 @@ export interface ProcessParams {
      * (the Dataset API will not take the caller's uploads to the dataset) or `dataset_unavailable` (worth retrying).
      * An `assetUuid` source cannot record, its media being a Dataset API asset already: `process` rejects it with `dataset` with `PipelineCommandError` `invalid_request` ("dataset cannot record an asset source: its media is a Dataset API asset already") before anything is sent; drop `dataset`. A still image or a group records too, as one
      * asset per image (`<mediaId>/<i>`, tagged `group_index:<i>` and `group_size:<n>`), in pipeline mode and with a
-     * worker session's `loadFromGroup` from eyepop-worker v4.34.22, and with a worker session's multipart `uploadGroup`
-     * and `uploadStreamGroup` from eyepop-worker 4.34.25, whose instance takes `dataset` on a multipart group. A session
+     * worker session's `loadFromGroup` from worker v4.34.22, and with a worker session's multipart `uploadGroup`
+     * and `uploadStreamGroup` from worker 4.34.25, whose instance takes `dataset` on a multipart group. A session
      * records only on an on-premise instance started with dataset recording on (`eyepop instance init
      * --dataset-recording on`), which uploads with its own key; a cloud session refuses every source with `dataset`
      * (`dataset_not_configured`), so record through pipeline mode there. An older
@@ -710,7 +732,7 @@ export interface ProcessParams {
      * mode and on a relayed pipeline; webhooks, MQTT and NATS (stdout where the instance allows it) on a worker
      * session. What an output queued is still delivered after the source ends. A worker session takes them on a
      * url, asset, media stream or `loadFromGroup` source, not on an upload; pipeline mode on every source.
-     * Checked before anything is sent with `validateSourceOutputs`. Needs eyepop-worker v4.26.2 or later.
+     * Checked before anything is sent with `validateSourceOutputs`. Needs worker v4.26.2 or later.
      */
     outputs?: SourceOutput[] | undefined
     /**
@@ -718,7 +740,7 @@ export interface ProcessParams {
      * `prediction.tracked` (one that starts or ends a track, sent whole) or `prediction.selected` (a selected
      * prediction). Without it every prediction comes back. `prediction.made` with `prediction.tracked` is refused,
      * and a group or an image upload must take `prediction.made`. Works with or without `outputs`, where `outputs`
-     * are taken; needs eyepop-worker v4.26.2 or later.
+     * are taken; needs worker v4.26.2 or later.
      */
     events?: PredictionEventName[] | undefined
 }

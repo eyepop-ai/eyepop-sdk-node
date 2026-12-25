@@ -23,7 +23,7 @@ const PROCESS_PARAMS_MEMBERS: Record<keyof ProcessParams, true> = {
     rtspForceNonCompliantUrl: true,
     mediaCacheSeconds: true,
     mediaCacheReencode: true,
-    mediaCacheMotionOnly: true,
+    recordMotionOnly: true,
     motionPreRoll: true,
     motionPostRoll: true,
     dataset: true,
@@ -238,7 +238,7 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
         return await this.submit({ kind: 'loadFromGroup', urls, params })
     }
 
-    // Reads of a recording by mediaId (eyepop-instance spec 025). A worker session asks its instance, pipeline mode
+    // Reads of a recording by mediaId. A worker session asks its instance, pipeline mode
     // the pipeline API; a recording outlives its session, and once the session is gone a pipeline mode endpoint of
     // the same account reads it.
 
@@ -267,7 +267,7 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
     }
 
     /**
-     * How the dataset recording of a job with `dataset` is doing (AIW-236, spec 029): its chunks by state, its drops by
+     * How the dataset recording of a job with `dataset` is doing: its chunks by state, its drops by
      * reason, the assets it created and how far its predictions are written. `mediaId` is the job's. Pipeline mode
      * reads `GET {pipeline API url}/api/v1/media/{mediaId}/dataset`, a worker session its instance's
      * `GET {session base url}/media/{mediaId}/dataset`; both answer the same shape. Any refusal throws

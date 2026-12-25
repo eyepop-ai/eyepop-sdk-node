@@ -145,9 +145,9 @@ export class SessionBackend implements WorkerBackend {
             this._warnedUploadReencode = true
             this.ctx.logger.warn('mediaCacheReencode has no effect for an upload on a worker session; it applies to a url or an asset source')
         }
-        if ((params.mediaCacheMotionOnly !== undefined || params.motionPreRoll !== undefined || params.motionPostRoll !== undefined) && !this._warnedUploadMotionOnly) {
+        if ((params.recordMotionOnly !== undefined || params.motionPreRoll !== undefined || params.motionPostRoll !== undefined) && !this._warnedUploadMotionOnly) {
             this._warnedUploadMotionOnly = true
-            this.ctx.logger.warn('mediaCacheMotionOnly, motionPreRoll and motionPostRoll have no effect for an upload on a worker session; they apply to a url or an asset source')
+            this.ctx.logger.warn('recordMotionOnly, motionPreRoll and motionPostRoll have no effect for an upload on a worker session; they apply to a url or an asset source')
         }
     }
 
@@ -455,7 +455,7 @@ export class SessionBackend implements WorkerBackend {
         this.refuseUploadOutputs(params)
         this.warnUploadReencode(params)
         const { paced } = livePacing(source)
-        // live and paced go to the session's instance as isLive and paced (AIW-201); an instance that predates
+        // live and paced go to the session's instance as isLive and paced; an instance that predates
         // paced ignores it and paces every live upload
         return await this.startConnected(
             async client =>
@@ -755,7 +755,7 @@ export class SessionBackend implements WorkerBackend {
     }
 
     /**
-     * Start the endpoint's relayed pipeline on the instance at `eyepopUrl` (eyepop-instance ADR-0034, spec 026):
+     * Start the endpoint's relayed pipeline on the instance at `eyepopUrl`:
      * `POST /pipelines {pop, relay: true}`. The pop runs in the cloud and is not resolved on the instance. Concurrent
      * callers share one start.
      */
@@ -911,7 +911,7 @@ export class SessionBackend implements WorkerBackend {
         }
     }
 
-    /** A session's recordings read from its instance, at its root: `{base url}/media` (spec 025). */
+    /** A session's recordings read from its instance, at its root: `{base url}/media`. */
     public async mediaBaseUrl(): Promise<string> {
         const session = await this.session()
         if (!session.baseUrl) {

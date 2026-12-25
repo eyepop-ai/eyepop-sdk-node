@@ -12,7 +12,7 @@ import { PipelineCommandError } from './pipeline_backend'
 
 type UploadBody = ReadableStream<Uint8Array> | Blob | BufferSource
 
-/** The media cache members a source sends, the instance's names; an unset one is left out (spec 024). */
+/** The media cache members a source sends, the instance's names; an unset one is left out. */
 function mediaCacheMembers(params: ProcessParams): Record<string, number | boolean> {
     const members: Record<string, number | boolean> = {}
     if (params.mediaCacheSeconds !== undefined) {
@@ -21,8 +21,8 @@ function mediaCacheMembers(params: ProcessParams): Record<string, number | boole
     if (params.mediaCacheReencode !== undefined) {
         members['mediaCacheReencode'] = params.mediaCacheReencode
     }
-    if (params.mediaCacheMotionOnly !== undefined) {
-        members['mediaCacheMotionOnly'] = params.mediaCacheMotionOnly
+    if (params.recordMotionOnly !== undefined) {
+        members['recordMotionOnly'] = params.recordMotionOnly
     }
     if (params.motionPreRoll !== undefined) {
         members['motionPreRoll'] = params.motionPreRoll
@@ -33,7 +33,18 @@ function mediaCacheMembers(params: ProcessParams): Record<string, number | boole
     return members
 }
 
-/** The `dataset` member a source's body sends, the pipeline API's shape (AIW-236, AIW-229); none when unset. */
+/** A source body's `motionDetect` members; a roll set on the source itself wins over the one in there. */
+function motionDetectMembers(params: ProcessParams): Record<string, unknown> {
+    const members: Record<string, unknown> = { ...params.motionDetect }
+    for (const name of ['motionPreRoll', 'motionPostRoll'] as const) {
+        if (params[name] !== undefined) {
+            delete members[name]
+        }
+    }
+    return members
+}
+
+/** The `dataset` member a source's body sends, the pipeline API's shape; none when unset. */
 function datasetMembers(params: ProcessParams): Record<string, unknown> {
     return params.dataset !== undefined ? { dataset: datasetMember(params.dataset) } : {}
 }
@@ -53,7 +64,7 @@ function sourceRefusal(prefix: string, status: number, text: string, withDataset
 
 /**
  * The media cache query parameters an upload sends: mediaCacheSeconds only. The instance's upload routes do not
- * read mediaCacheReencode or the mediaCacheMotion* members, so they are not sent; the session backend tells the caller it has no effect there.
+ * read mediaCacheReencode, recordMotionOnly or the source's rolls, so they are not sent; the session backend tells the caller it has no effect there.
  */
 export function uploadMediaCacheQuery(params: ProcessParams): Record<string, string> {
     return params.mediaCacheSeconds !== undefined ? { mediaCacheSeconds: String(params.mediaCacheSeconds) } : {}
@@ -83,7 +94,7 @@ export class AbstractJob implements ResultStream {
     // response is in, so its end waits for this, at most SIDE_SETTLE_MS: a live upload can still be going.
     protected _sideSettled: Promise<void> | undefined = undefined
 
-    // The recording's mediaId, from the instance's recording event (spec 025), and the pipeline's warnings.
+    // The recording's mediaId, from the instance's recording event, and the pipeline's warnings.
     private _mediaId: string | undefined = undefined
     private readonly _warnings: PipelineWarning[] = []
     private _media: MediaReader | undefined = undefined
@@ -330,17 +341,17 @@ export class UploadJob extends AbstractJob {
         this._size = size
         this._videoMode = videoMode
         this._live = liveUpload.live
-        // a live upload is not paced to its timestamps unless it says so (AIW-201)
+        // a live upload is not paced to its timestamps unless it says so
         this._paced = liveUpload.live === true && liveUpload.paced === true
         // A streamed video gets results while it is still uploading. Behind the session ingress (Traefik) a
         // response that starts before the request body ends cuts the rest of the upload, whatever the client
         // can do, so a streamed video always goes up as an async upload beside a prepareSource result stream
-        // (AIW-163). The Python SDK does the same.
+        // The Python SDK does the same.
         // A live video is never buffered, so it is streamed too.
         this._needsFullDuplex = mimeType.startsWith('video/') && (videoMode == VideoMode.STREAM || liveUpload.live === true)
     }
 
-    /** isLive as the caller gave it, and paced for a live upload the pipeline paces to its timestamps (AIW-201). */
+    /** isLive as the caller gave it, and paced for a live upload the pipeline paces to its timestamps. */
     private setLiveQuery(queryParams: URLSearchParams): void {
         if (this._live !== undefined) {
             queryParams.set('isLive', String(this._live))
@@ -574,7 +585,7 @@ export class LoadFromJob extends AbstractJob {
             ...sourceOutputMembers(this._params),
         }
         if (this._params.motionDetect) {
-            Object.assign(body, this._params.motionDetect)
+            Object.assign(body, motionDetectMembers(this._params))
         }
         const headers = {
             ...session.authenticationHeaders(),
@@ -700,7 +711,7 @@ export class LoadFromGroupJob extends AbstractJob {
             body['camera'] = this._params.camera
         }
         if (this._params.motionDetect) {
-            Object.assign(body, this._params.motionDetect)
+            Object.assign(body, motionDetectMembers(this._params))
         }
         const headers = {
             ...session.authenticationHeaders(),
@@ -750,7 +761,7 @@ export class LoadFromAssetUuidJob extends AbstractJob {
             ...sourceOutputMembers(this._params),
         }
         if (this._params.motionDetect) {
-            Object.assign(body, this._params.motionDetect)
+            Object.assign(body, motionDetectMembers(this._params))
         }
         const headers = {
             ...session.authenticationHeaders(),
@@ -819,7 +830,7 @@ export class LoadMediaStreamJob extends AbstractJob {
             ...sourceOutputMembers(this._params),
         }
         if (this._params.motionDetect) {
-            Object.assign(body, this._params.motionDetect)
+            Object.assign(body, motionDetectMembers(this._params))
         }
         const headers = {
             ...session.authenticationHeaders(),

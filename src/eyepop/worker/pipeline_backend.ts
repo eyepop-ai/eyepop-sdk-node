@@ -1,7 +1,7 @@
 /**
  * Runs a WorkerEndpoint's jobs on the pipeline API's sockets (SDK-27, the Node side of SDK-24).
  *
- * The socket protocol is eyepop-instance spec 019, `contracts/socket.md`: one socket runs its
+ * The socket protocol: one socket runs its
  * own pipeline and takes commands, `setPop` and `setSource` among them, and streams every
  * source's predictions back under the source's id.
  */
@@ -17,7 +17,7 @@ import { datasetMember } from './dataset'
 import { AssetUuidSource, FileSource, MediaStreamSource, MotionDetectConfig, PathSource, PipelineWarning, Pop, ProcessParams, ResultStream, Source, StreamSource, UrlSource, VideoMode, WorkerSession } from './worker_types'
 
 export const PIPELINE_PATH = '/api/v1/pipeline'
-/** The pipeline API's reads by mediaId (eyepop-instance spec 025). */
+/** The pipeline API's reads by mediaId. */
 export const MEDIA_PATH = '/api/v1/media'
 export const SUBPROTOCOL = 'eyepop.v1'
 /** A socket may have this many open sources; one more is answered `queue_full`. */
@@ -40,7 +40,7 @@ const RECONNECT_AT_ONCE = new Set(['1008 credential_expired', '1011 overloaded',
 // The longest wait before such a reconnect, when one close follows another with no source played between.
 const MAX_RECONNECT_DELAY_MS = 30 * 1000
 // The setSource members of motion detection, with the names and meaning of the instance's SetSource.
-const MOTION_FIELDS: ReadonlyArray<keyof MotionDetectConfig> = ['motionDetect', 'motionSensitivity', 'motionThreshold', 'motionGap', 'motionGridX', 'motionGridY']
+const MOTION_FIELDS: ReadonlyArray<keyof MotionDetectConfig> = ['motionDetect', 'motionSensitivity', 'motionThreshold', 'motionGap', 'motionGridX', 'motionGridY', 'motionPreRoll', 'motionPostRoll']
 
 /** Why pipeline mode refused its configuration. */
 export type PipelineConfigurationProblem = 'session_options' | 'job_queue_length' | 'pipeline_sockets' | 'no_pipeline_api_url' | 'insecure_url'
@@ -85,7 +85,7 @@ export class PipelineCommandError extends Error {
 }
 
 /**
- * Whether a stream upload is live, and whether the pipeline paces it to its own timestamps (AIW-201): only a live
+ * Whether a stream upload is live, and whether the pipeline paces it to its own timestamps: only a live
  * upload that says `paced` is, or the deprecated `realTime: false`. Refuses `paced` or `realTime` true without
  * `live: true`, and `paced` and `realTime` set to the same value, which contradict each other, in either mode.
  * @internal
@@ -360,7 +360,7 @@ export class PipelineJob implements ResultStream {
         readonly videoMode: VideoMode | undefined = undefined,
         // A live upload sent as it is captured (eyepop-pipeline#480): one that is not paced.
         readonly realTime: boolean = false,
-        // A live upload the pipeline paces to its timestamps (AIW-201). Never with realTime.
+        // A live upload the pipeline paces to its timestamps. Never with realTime.
         readonly paced: boolean = false,
     ) {}
 
@@ -420,7 +420,7 @@ export class PipelineJob implements ResultStream {
 
     /**
      * The setSource. A live upload says `paced` when it is paced and `realTime` when it is not, since a pipeline API
-     * from before AIW-201 paces a live upload that does not say `realTime`; never both. `realTime` or `paced` false
+     * from before the `paced` member existed paces a live upload that does not say `realTime`; never both. `realTime` or `paced` false
      * leaves that member out, for a pipeline API that refused it before.
      */
     command(id: string, realTime = true, paced = true): Message {
@@ -458,8 +458,8 @@ export class PipelineJob implements ResultStream {
         if (this.params.mediaCacheReencode !== undefined) {
             command['mediaCacheReencode'] = this.params.mediaCacheReencode
         }
-        if (this.params.mediaCacheMotionOnly !== undefined) {
-            command['mediaCacheMotionOnly'] = this.params.mediaCacheMotionOnly
+        if (this.params.recordMotionOnly !== undefined) {
+            command['recordMotionOnly'] = this.params.recordMotionOnly
         }
         if (this.params.motionPreRoll !== undefined) {
             command['motionPreRoll'] = this.params.motionPreRoll
@@ -471,7 +471,7 @@ export class PipelineJob implements ResultStream {
         if (this.params.dataset !== undefined) {
             command['dataset'] = datasetMember(this.params.dataset)
         }
-        // where the source's results go beside the socket, and the predictions the socket sends back (spec 027)
+        // where the source's results go beside the socket, and the predictions the socket sends back
         Object.assign(command, sourceOutputMembers(this.params))
         return command
     }
@@ -694,7 +694,7 @@ export class PipelineBackend implements WorkerBackend {
         return this._pipelineApiUrl
     }
 
-    /** Reads by mediaId go to the pipeline API, beside its socket: `{pipeline API url}/api/v1/media` (spec 025). */
+    /** Reads by mediaId go to the pipeline API, beside its socket: `{pipeline API url}/api/v1/media`. */
     public async mediaBaseUrl(): Promise<string> {
         return (await this.httpUrl()) + MEDIA_PATH
     }
@@ -1117,7 +1117,7 @@ export class PipelineBackend implements WorkerBackend {
                 // Every source refused for it goes again, not only the first: two can be in flight at once.
                 if (!this._noRealTime) {
                     this._noRealTime = true
-                    this.ctx.logger.warn('the pipeline API does not take realTime (it predates eyepop-worker 4.31.2): live uploads go without it and are paced to their timestamps')
+                    this.ctx.logger.warn('the pipeline API does not take realTime (it predates worker 4.31.2): live uploads go without it and are paced to their timestamps')
                 }
                 continue
             }
@@ -1125,7 +1125,7 @@ export class PipelineBackend implements WorkerBackend {
                 // It paces every live upload that does not say realTime, so the upload is paced all the same.
                 if (!this._noPaced) {
                     this._noPaced = true
-                    this.ctx.logger.warn('the pipeline API does not take paced (it predates eyepop-pipeline#507): paced live uploads go without it, and it paces them by itself')
+                    this.ctx.logger.warn('the pipeline API does not take paced (it is older than this member): paced live uploads go without it, and it paces them by itself')
                 }
                 continue
             }
@@ -1307,7 +1307,7 @@ export class PipelineBackend implements WorkerBackend {
 }
 
 /**
- * WHIP signalled over the socket (spec 019): ICE servers, the offer and each local candidate go
+ * WHIP signalled over the socket: ICE servers, the offer and each local candidate go
  * as `whipIceServers`, `whipOffer` and `whipIce` for the source's ingress; the media goes over WebRTC.
  * A connection that fails is reported through `fail`, since the pipeline only hears no media.
  */
