@@ -1,5 +1,5 @@
 /**
- * Reads of a recording by its mediaId (eyepop-instance spec 025): its range, a frame and a clip, over REST.
+ * Reads of a recording by its mediaId: its range, a frame and a clip, over REST.
  *
  * A worker session reads from its own instance, `GET {session base url}/media/{mediaId}/range|frame|clip|dataset`;
  * pipeline mode reads from the pipeline API, `GET {pipeline API url}/api/v1/media/{mediaId}/range|frame|clip|dataset`, under the
@@ -298,7 +298,7 @@ export class MediaReads implements MediaReader {
     }
 
     /**
-     * How a dataset recording is doing (AIW-236, spec 029), from `GET {base}/{mediaId}/dataset`: the pipeline API's, or
+     * How a dataset recording is doing, from `GET {base}/{mediaId}/dataset`: the pipeline API's, or
      * a worker session's instance's. Asks again after a 503 overloaded's Retry-After until `deadlineMs`.
      */
     public async datasetStatus(mediaId: string, options: { deadlineMs?: number | undefined; signal?: AbortSignal | undefined } = {}): Promise<DatasetRecordingStatus> {

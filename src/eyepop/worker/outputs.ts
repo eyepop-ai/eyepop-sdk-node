@@ -1,6 +1,6 @@
 /**
- * A source's outputs: where its results go beside the caller's own stream (eyepop-instance ADR-0035, outputs belong
- * to the source; spec 027). The wire shape is camelCase and the same on the pipeline API's `setSource` and on an
+ * A source's outputs: where its results go beside the caller's own stream (outputs belong
+ * to the source). The wire shape is camelCase and the same on the pipeline API's `setSource` and on an
  * instance's session routes.
  */
 

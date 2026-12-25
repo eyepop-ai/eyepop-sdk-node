@@ -12,7 +12,7 @@ import { PipelineCommandError } from './pipeline_backend'
 
 type UploadBody = ReadableStream<Uint8Array> | Blob | BufferSource
 
-/** The media cache members a source sends, the instance's names; an unset one is left out (spec 024). */
+/** The media cache members a source sends, the instance's names; an unset one is left out. */
 function mediaCacheMembers(params: ProcessParams): Record<string, number | boolean> {
     const members: Record<string, number | boolean> = {}
     if (params.mediaCacheSeconds !== undefined) {
@@ -44,7 +44,7 @@ function motionDetectMembers(params: ProcessParams): Record<string, unknown> {
     return members
 }
 
-/** The `dataset` member a source's body sends, the pipeline API's shape (AIW-236, AIW-229); none when unset. */
+/** The `dataset` member a source's body sends, the pipeline API's shape; none when unset. */
 function datasetMembers(params: ProcessParams): Record<string, unknown> {
     return params.dataset !== undefined ? { dataset: datasetMember(params.dataset) } : {}
 }
@@ -94,7 +94,7 @@ export class AbstractJob implements ResultStream {
     // response is in, so its end waits for this, at most SIDE_SETTLE_MS: a live upload can still be going.
     protected _sideSettled: Promise<void> | undefined = undefined
 
-    // The recording's mediaId, from the instance's recording event (spec 025), and the pipeline's warnings.
+    // The recording's mediaId, from the instance's recording event, and the pipeline's warnings.
     private _mediaId: string | undefined = undefined
     private readonly _warnings: PipelineWarning[] = []
     private _media: MediaReader | undefined = undefined
@@ -341,17 +341,17 @@ export class UploadJob extends AbstractJob {
         this._size = size
         this._videoMode = videoMode
         this._live = liveUpload.live
-        // a live upload is not paced to its timestamps unless it says so (AIW-201)
+        // a live upload is not paced to its timestamps unless it says so
         this._paced = liveUpload.live === true && liveUpload.paced === true
         // A streamed video gets results while it is still uploading. Behind the session ingress (Traefik) a
         // response that starts before the request body ends cuts the rest of the upload, whatever the client
         // can do, so a streamed video always goes up as an async upload beside a prepareSource result stream
-        // (AIW-163). The Python SDK does the same.
+        // The Python SDK does the same.
         // A live video is never buffered, so it is streamed too.
         this._needsFullDuplex = mimeType.startsWith('video/') && (videoMode == VideoMode.STREAM || liveUpload.live === true)
     }
 
-    /** isLive as the caller gave it, and paced for a live upload the pipeline paces to its timestamps (AIW-201). */
+    /** isLive as the caller gave it, and paced for a live upload the pipeline paces to its timestamps. */
     private setLiveQuery(queryParams: URLSearchParams): void {
         if (this._live !== undefined) {
             queryParams.set('isLive', String(this._live))

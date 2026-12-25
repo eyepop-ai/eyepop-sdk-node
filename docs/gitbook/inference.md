@@ -36,7 +36,7 @@ const results = await endpoint.process({
 
 A stream that runs until you stop it, such as a camera's MPEG-TS, is a live upload: set `live: true`. The pipeline
 does not pace a live upload to its own timestamps, so a stream you send as it is captured keeps no stall in the
-sender, a network hiccup or a slow first frame, on its latency (AIW-201). A recording sent as live needs
+sender, a network hiccup or a slow first frame, on its latency. A recording sent as live needs
 `paced: true`: unpaced, it plays as fast as it uploads.
 
 ```typescript
@@ -59,12 +59,11 @@ for await (const prediction of job) {
   and `paced` and `realTime` set together (both `true` or both `false`), reject with `PipelineCommandError`
   `invalid_request` before anything is sent.
 - Pipeline mode sends `"live": true` with the upload's `setSource`, and `"paced": true` for a paced live upload or
-  `"realTime": true` for an unpaced one, never both: a pipeline API older than eyepop-pipeline#507 paces a live
-  upload that does not say `realTime` (which needs eyepop-worker 4.31.2 or later). An older pipeline API that refuses
+  `"realTime": true` for an unpaced one, never both: a pipeline API older than the `paced` member paces a live
+  upload that does not say `realTime` (which needs worker 4.31.2 or later). An older pipeline API that refuses
   either member gets the upload again without it, as every later live upload on the endpoint, and the SDK logs a
   warning once. None of the stream is read before the pipeline API takes the source, so the retry loses no bytes.
-- A worker session sends the upload's query parameters `isLive=true` and, for a paced live upload, `paced=true`
-  (eyepop-instance#856); it never sends `realTime`. An instance older than eyepop-instance#856 ignores `paced` and
+- A worker session sends the upload's query parameters `isLive=true` and, for a paced live upload, `paced=true`; it never sends `realTime`. An instance older than the `paced` member ignores `paced` and
   paces every live upload.
 
 ### Public URLs
@@ -187,15 +186,15 @@ const status = await endpoint.datasetStatus(results.mediaId!)
 ```
 
 - `uuid` is the dataset's, with or without hyphens. `annotate`, `true` by default, uploads the predictions as annotations. `popName` names the pop in the annotations' label, `pop:<popName>`; without it the label is a short hash of the pop, so the recordings of one pop share a label. It must be a letter or digit followed by letters, digits, `.`, `_`, `+` and `-`, at most 128 bytes.
-- `streamId` is a stable id you pick for the camera or stream, the same across runs; the recorded chunks carry it as the Dataset API's `source_metadata.stream_id`, so the dataset's sources view (`listDatasetSources`) groups the runs of one camera as one stream. `streamName` is that stream's display name and is only taken together with `streamId`. Each is at most 255 characters (`DATASET_MAX_STREAM_CHARS`) with no control characters; empty or `null` is unset. They need an eyepop-worker release with the matching eyepop-instance change; an older server refuses a `dataset` carrying either with `invalid_request`.
+- `streamId` is a stable id you pick for the camera or stream, the same across runs; the recorded chunks carry it as the Dataset API's `source_metadata.stream_id`, so the dataset's sources view (`listDatasetSources`) groups the runs of one camera as one stream. `streamName` is that stream's display name and is only taken together with `streamId`. Each is at most 255 characters (`DATASET_MAX_STREAM_CHARS`) with no control characters; empty or `null` is unset. They need a worker release that knows them; an older server refuses a `dataset` carrying either with `invalid_request`.
 - The source records to the media cache as with `mediaCacheSeconds`, for 3600 s when that is unset, and its job's `mediaId` names the recording, which the reads above also take. `mediaCacheSeconds` below 600 is refused: the uploader needs the room to let a chunk settle and to retry it.
-- Pipeline mode sends `dataset` on the pipeline API's `setSource`. A worker session, a relayed pipeline's included, sends it with the same shape on the instance's source: in the body of a url, asset or media stream source, and as a `dataset` JSON part of an upload (eyepop-instance AIW-229).
+- Pipeline mode sends `dataset` on the pipeline API's `setSource`. A worker session, a relayed pipeline's included, sends it with the same shape on the instance's source: in the body of a url, asset or media stream source, and as a `dataset` JSON part of an upload.
 - An `assetUuid` source is already in the Dataset API, so it cannot record: `process` with `dataset` on it rejects with `PipelineCommandError` `invalid_request` ("dataset cannot record an asset source: its media is a Dataset API asset already") before anything is sent, in either mode. Drop `dataset`. The pipeline API and the instance refuse it with `invalid_request` too.
-- The SDK refuses `dataset` with `PipelineCommandError` `invalid_request` before anything is sent for a `uuid`, `popName`, `streamId`, `streamName` (or a `streamName` without a `streamId`) or `mediaCacheSeconds` the servers would refuse. A server's own `invalid_request` for a source with `dataset` is a `PipelineCommandError` in either mode too, which is how a server before eyepop-worker v4.34.22 answers a group with `dataset`.
+- The SDK refuses `dataset` with `PipelineCommandError` `invalid_request` before anything is sent for a `uuid`, `popName`, `streamId`, `streamName` (or a `streamName` without a `streamId`) or `mediaCacheSeconds` the servers would refuse. A server's own `invalid_request` for a source with `dataset` is a `PipelineCommandError` in either mode too, which is how a server before worker v4.34.22 answers a group with `dataset`.
 - A server that cannot honour it rejects the job with `PipelineCommandError` and the code: `dataset_not_configured` where it keeps no dataset recordings (a cloud session's instance, for one), `dataset_refused` with the Dataset API's answer when the Dataset API will not take the caller's uploads to the dataset (the cloud checks this as a dry run under the caller's token), and `dataset_unavailable`, worth retrying, when the Dataset API or the server's database could not answer.
 - `endpoint.datasetStatus(mediaId)` answers how the recording is doing, in pipeline mode from the pipeline API's `/api/v1/media/{mediaId}/dataset`, on a worker session from its instance's `/media/{mediaId}/dataset`: `mediaId`, `datasetUuid`, `annotate`, `popName`, `credential` (`caller`, or `uploader` on premise), `startedAt`, `endedAt` (`null` while it runs), `lastSeenAt` (its heartbeat), `coveredNs` (how far its predictions are written, `null` before any are), `lostFlushes`, `chunks` (`pending`, `done`, `dropped`), `drops` by reason (`media_expired`, `media_gap`, `dataset_refused`, `credential_expired`, `credential_unreadable`), `assets` and `bytesUploaded`. It reports what the server and the uploader wrote last; a chunk counts once the uploader finds its segment, so a running recording's newest chunks are not counted yet. A recording the account does not hold, or one made without `dataset`, throws `MediaReadError` `dataset_recording_not_found` (404). It costs nothing.
 
-Dataset recording needs eyepop-worker 4.34.16 or later in pipeline mode; on a worker session, an instance with AIW-229.
+Dataset recording needs worker 4.34.16 or later in pipeline mode; on a worker session, an instance that takes `dataset`.
 
 #### Recording a still image or an image group
 
@@ -212,8 +211,8 @@ const results = await endpoint.loadFromGroup(['https://example.com/a.jpg', 'http
 - Each image is an asset whose `external_id` is `<mediaId>/<i>`, `i` being its index in the group, with the tags `group_index:<i>` and `group_size:<n>`. A group of one image is a single image: one asset, `external_id` `<mediaId>`, no group tags.
 - The predictions go to the images by their lines. A line that carries a `group_index` is the prediction of that image only. When any line carries one, a line without one goes to every image. When none does, a group of N images (N > 1) whose recording holds exactly N lines gets one line per image, in order; in every other case, such as a VLM answer for the whole group, every line goes to every image. The pipeline emits no `group_index` today, so the count rule decides.
 - `mediaCacheSeconds` and the 600 s minimum with `dataset` are as for a video.
-- Pipeline mode and `loadFromGroup` on a worker session need eyepop-worker v4.34.22 or later. An older server refuses `dataset` on a group itself, and the job is rejected with `PipelineCommandError` `invalid_request`.
-- `loadFromGroup` on a worker session sends `dataset`, `mediaCacheSeconds` and `mediaCacheReencode` in the instance's `GROUP` source. `uploadGroup` and `uploadStreamGroup` send `dataset` as a JSON part and `mediaCacheSeconds` in the query (`mediaCacheReencode` is not sent for an upload; the endpoint warns once). With `dataset` they need eyepop-worker 4.34.25 or later, on an on-premise instance started with dataset recording on (`eyepop instance init --dataset-recording on`), which uploads with its own key (verified with 4.34.25: a multipart group of 3 images became 3 assets `<mediaId>/0..2` tagged `group_index` / `group_size`); an older instance answers `invalid_request`, a `PipelineCommandError`. A cloud worker session refuses any source with `dataset`, groups included, with `PipelineCommandError` `dataset_not_configured`: "dataset recording on the instance uploads with the instance's own API key, and this instance passes its callers' tokens through; record through the pipeline API instead". In the cloud, record through pipeline mode, the default, which records with the caller's credential. `mediaCacheSeconds` alone is read by the instance for a group upload.
+- Pipeline mode and `loadFromGroup` on a worker session need worker v4.34.22 or later. An older server refuses `dataset` on a group itself, and the job is rejected with `PipelineCommandError` `invalid_request`.
+- `loadFromGroup` on a worker session sends `dataset`, `mediaCacheSeconds` and `mediaCacheReencode` in the instance's `GROUP` source. `uploadGroup` and `uploadStreamGroup` send `dataset` as a JSON part and `mediaCacheSeconds` in the query (`mediaCacheReencode` is not sent for an upload; the endpoint warns once). With `dataset` they need worker 4.34.25 or later, on an on-premise instance started with dataset recording on (`eyepop instance init --dataset-recording on`), which uploads with its own key; an older instance answers `invalid_request`, a `PipelineCommandError`. A cloud worker session refuses any source with `dataset`, groups included, with `PipelineCommandError` `dataset_not_configured`: "dataset recording on the instance uploads with the instance's own API key, and this instance passes its callers' tokens through; record through the pipeline API instead". In the cloud, record through pipeline mode, the default, which records with the caller's credential. `mediaCacheSeconds` alone is read by the instance for a group upload.
 
 ### Next steps
 

@@ -1,5 +1,5 @@
 /**
- * Recording a source into a Dataset API dataset (AIW-236; eyepop-instance ADR-0038, spec 029, AIW-229).
+ * Recording a source into a Dataset API dataset.
  *
  * A source may carry `dataset`: the server records it to the media cache and keeps it, with every prediction made on
  * it, for the dataset uploader to upload into the dataset. Pipeline mode sends it on the socket's `setSource`; a
@@ -117,8 +117,8 @@ export interface DatasetTarget {
 /**
  * Why `dataset` cannot be sent as given, or `null` when it can: what the servers refuse as `invalid_request` in
  * every mode, `dataset` on an `assetUuid` source (its media is a Dataset API asset already), a uuid that does not parse, a bad `popName`, `streamId` or `streamName` (or a `streamName` without a `streamId`) and `mediaCacheSeconds` below 600. A group is not refused: pipeline mode and a session's
- * `loadFromGroup` record it from eyepop-worker v4.34.22 on, a session's multipart `uploadGroup` and `uploadStreamGroup`
- * with `dataset` from eyepop-worker 4.34.25 on (the instance takes `dataset` on a multipart group from then), and an
+ * `loadFromGroup` record it from worker v4.34.22 on, a session's multipart `uploadGroup` and `uploadStreamGroup`
+ * with `dataset` from worker 4.34.25 on (the instance takes `dataset` on a multipart group from then), and an
  * older server refuses it itself with `invalid_request`. A session records only on an on-premise instance started
  * with dataset recording on (`eyepop instance init --dataset-recording on`), which uploads with its own key; a cloud
  * session refuses any source with `dataset` as `dataset_not_configured`, so record through pipeline mode there.

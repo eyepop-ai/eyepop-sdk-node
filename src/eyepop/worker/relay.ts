@@ -1,5 +1,5 @@
 /**
- * Relayed ad-hoc pipelines (eyepop-instance ADR-0034, spec 026): an on-premise instance starts a pipeline whose pop
+ * Relayed ad-hoc pipelines: an on-premise instance starts a pipeline whose pop
  * runs in the cloud, on the pipeline API, paid for by the account of the instance's compute-API login.
  */
 
