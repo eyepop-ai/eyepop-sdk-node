@@ -145,9 +145,9 @@ export class SessionBackend implements WorkerBackend {
             this._warnedUploadReencode = true
             this.ctx.logger.warn('mediaCacheReencode has no effect for an upload on a worker session; it applies to a url or an asset source')
         }
-        if ((params.mediaCacheMotionOnly !== undefined || params.motionPreRoll !== undefined || params.motionPostRoll !== undefined) && !this._warnedUploadMotionOnly) {
+        if ((params.recordMotionOnly !== undefined || params.motionPreRoll !== undefined || params.motionPostRoll !== undefined) && !this._warnedUploadMotionOnly) {
             this._warnedUploadMotionOnly = true
-            this.ctx.logger.warn('mediaCacheMotionOnly, motionPreRoll and motionPostRoll have no effect for an upload on a worker session; they apply to a url or an asset source')
+            this.ctx.logger.warn('recordMotionOnly, motionPreRoll and motionPostRoll have no effect for an upload on a worker session; they apply to a url or an asset source')
         }
     }
 

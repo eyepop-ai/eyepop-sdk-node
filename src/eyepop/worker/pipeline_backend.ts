@@ -40,7 +40,7 @@ const RECONNECT_AT_ONCE = new Set(['1008 credential_expired', '1011 overloaded',
 // The longest wait before such a reconnect, when one close follows another with no source played between.
 const MAX_RECONNECT_DELAY_MS = 30 * 1000
 // The setSource members of motion detection, with the names and meaning of the instance's SetSource.
-const MOTION_FIELDS: ReadonlyArray<keyof MotionDetectConfig> = ['motionDetect', 'motionSensitivity', 'motionThreshold', 'motionGap', 'motionGridX', 'motionGridY']
+const MOTION_FIELDS: ReadonlyArray<keyof MotionDetectConfig> = ['motionDetect', 'motionSensitivity', 'motionThreshold', 'motionGap', 'motionGridX', 'motionGridY', 'motionPreRoll', 'motionPostRoll']
 
 /** Why pipeline mode refused its configuration. */
 export type PipelineConfigurationProblem = 'session_options' | 'job_queue_length' | 'pipeline_sockets' | 'no_pipeline_api_url' | 'insecure_url'
@@ -458,8 +458,8 @@ export class PipelineJob implements ResultStream {
         if (this.params.mediaCacheReencode !== undefined) {
             command['mediaCacheReencode'] = this.params.mediaCacheReencode
         }
-        if (this.params.mediaCacheMotionOnly !== undefined) {
-            command['mediaCacheMotionOnly'] = this.params.mediaCacheMotionOnly
+        if (this.params.recordMotionOnly !== undefined) {
+            command['recordMotionOnly'] = this.params.recordMotionOnly
         }
         if (this.params.motionPreRoll !== undefined) {
             command['motionPreRoll'] = this.params.motionPreRoll

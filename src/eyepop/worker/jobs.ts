@@ -21,14 +21,25 @@ function mediaCacheMembers(params: ProcessParams): Record<string, number | boole
     if (params.mediaCacheReencode !== undefined) {
         members['mediaCacheReencode'] = params.mediaCacheReencode
     }
-    if (params.mediaCacheMotionOnly !== undefined) {
-        members['mediaCacheMotionOnly'] = params.mediaCacheMotionOnly
+    if (params.recordMotionOnly !== undefined) {
+        members['recordMotionOnly'] = params.recordMotionOnly
     }
     if (params.motionPreRoll !== undefined) {
         members['motionPreRoll'] = params.motionPreRoll
     }
     if (params.motionPostRoll !== undefined) {
         members['motionPostRoll'] = params.motionPostRoll
+    }
+    return members
+}
+
+/** A source body's `motionDetect` members; a roll set on the source itself wins over the one in there. */
+function motionDetectMembers(params: ProcessParams): Record<string, unknown> {
+    const members: Record<string, unknown> = { ...params.motionDetect }
+    for (const name of ['motionPreRoll', 'motionPostRoll'] as const) {
+        if (params[name] !== undefined) {
+            delete members[name]
+        }
     }
     return members
 }
@@ -53,7 +64,7 @@ function sourceRefusal(prefix: string, status: number, text: string, withDataset
 
 /**
  * The media cache query parameters an upload sends: mediaCacheSeconds only. The instance's upload routes do not
- * read mediaCacheReencode or the mediaCacheMotion* members, so they are not sent; the session backend tells the caller it has no effect there.
+ * read mediaCacheReencode, recordMotionOnly or the source's rolls, so they are not sent; the session backend tells the caller it has no effect there.
  */
 export function uploadMediaCacheQuery(params: ProcessParams): Record<string, string> {
     return params.mediaCacheSeconds !== undefined ? { mediaCacheSeconds: String(params.mediaCacheSeconds) } : {}
@@ -574,7 +585,7 @@ export class LoadFromJob extends AbstractJob {
             ...sourceOutputMembers(this._params),
         }
         if (this._params.motionDetect) {
-            Object.assign(body, this._params.motionDetect)
+            Object.assign(body, motionDetectMembers(this._params))
         }
         const headers = {
             ...session.authenticationHeaders(),
@@ -700,7 +711,7 @@ export class LoadFromGroupJob extends AbstractJob {
             body['camera'] = this._params.camera
         }
         if (this._params.motionDetect) {
-            Object.assign(body, this._params.motionDetect)
+            Object.assign(body, motionDetectMembers(this._params))
         }
         const headers = {
             ...session.authenticationHeaders(),
@@ -750,7 +761,7 @@ export class LoadFromAssetUuidJob extends AbstractJob {
             ...sourceOutputMembers(this._params),
         }
         if (this._params.motionDetect) {
-            Object.assign(body, this._params.motionDetect)
+            Object.assign(body, motionDetectMembers(this._params))
         }
         const headers = {
             ...session.authenticationHeaders(),
@@ -819,7 +830,7 @@ export class LoadMediaStreamJob extends AbstractJob {
             ...sourceOutputMembers(this._params),
         }
         if (this._params.motionDetect) {
-            Object.assign(body, this._params.motionDetect)
+            Object.assign(body, motionDetectMembers(this._params))
         }
         const headers = {
             ...session.authenticationHeaders(),

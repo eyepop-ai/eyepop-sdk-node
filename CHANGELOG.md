@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [4.12.1] - 2026-12-25
+
+### Changed
+
+- **`mediaCacheMotionOnly` is now `recordMotionOnly`**: it also governs dataset recordings. The old name is removed, not aliased. `recordMotionOnly: true` turns re-encoding on by itself, so `mediaCacheReencode` can be left unset; only `mediaCacheReencode: false` with it is refused. **Client impact:** rename the member. Needs a worker release that knows `recordMotionOnly`; an older server refuses it as unknown.
+
+### Added
+
+- `motionPreRoll` and `motionPostRoll` on the Pop's `SourceDefaults` and on `MotionDetectConfig`, beside the other motion detection parameters. A roll set on the source wins over `motionDetect`, which wins over the Pop's `defaults`. Needs a worker release that knows them at Pop level.
+
 ## [4.12.0] - 2026-12-25
 
 ### Changed

@@ -323,6 +323,7 @@ export interface TrackingComponent extends BaseComponent {
     measurementNoiseCy?: number
     measurementNoiseArea?: number
     measurementNoiseAspectRatio?: number
+    /** How the tracker expects an object to move; not a motion detection setting. */
     motionModel?: MotionModel
     downweightLowConfidenceDetections?: boolean
     classBeta?: number
@@ -437,6 +438,16 @@ export interface SourceDefaults {
      * Grid cells down, 8 to 32 (default 10). A finer grid catches smaller or more distant objects.
      */
     motionGridY?: number
+    /**
+     * Seconds before motion begins from which frames go to inference and, with `recordMotionOnly`, into the
+     * recording, 0 to 60 (default 0.5). Needs `motionDetect`.
+     */
+    motionPreRoll?: number
+    /**
+     * Seconds after motion is over (`motionGap` seconds after the last movement) through which frames still go to
+     * inference and, with `recordMotionOnly`, into the recording, 0 to 60 (default 0). Needs `motionDetect`.
+     */
+    motionPostRoll?: number
 }
 
 export interface Pop {
@@ -566,6 +577,16 @@ export interface MotionDetectConfig {
      * Grid cells down, 8 to 32 (default 10). A finer grid catches smaller or more distant objects.
      */
     motionGridY?: number
+    /**
+     * Seconds before motion begins from which frames go to inference and, with `recordMotionOnly`, into the
+     * recording, 0 to 60 (default 0.5). Needs `motionDetect`.
+     */
+    motionPreRoll?: number
+    /**
+     * Seconds after motion is over (`motionGap` seconds after the last movement) through which frames still go to
+     * inference and, with `recordMotionOnly`, into the recording, 0 to 60 (default 0). Needs `motionDetect`.
+     */
+    motionPostRoll?: number
 }
 
 /**
@@ -654,27 +675,28 @@ export interface ProcessParams {
      */
     mediaCacheReencode?: boolean | undefined
     /**
-     * Record to the media cache only around motion (eyepop-pipeline#538): a recorded span runs from motion begin minus
+     * Record only around motion, to the media cache or a dataset: a recorded span runs from motion begin minus
      * `motionPreRoll` to motion over plus `motionPostRoll` (whole frames, before the roi), and an idle camera writes
-     * no segments.
-     * Needs `motionDetect`, `mediaCacheReencode: true` and a source that records (`mediaCacheSeconds` or `dataset`); a
-     * group takes none of the three, `false` included. Each mistake is refused with `PipelineCommandError`
-     * `invalid_request` before anything is sent. Pipeline mode and a worker session's url or asset source send it; a
-     * session's upload routes take none of the three, so an upload ignores them unchecked and the endpoint logs a
-     * warning once. Needs a worker with eyepop-pipeline#539 and
-     * the matching eyepop-instance change: an older server refuses the member as unknown.
+     * no segments. Default false.
+     * Needs `motionDetect` and a source that records (`mediaCacheSeconds` or `dataset`). It re-encodes the recording,
+     * as `mediaCacheReencode` does, so only `mediaCacheReencode: false` is refused with it. A group takes neither this
+     * nor the two rolls, `false` included. Each mistake is refused with `PipelineCommandError` `invalid_request`
+     * before anything is sent. Pipeline mode and a worker session's url or asset source send it; a session's upload
+     * routes do not take it or the two rolls below, so an upload ignores them unchecked and the endpoint logs a
+     * warning once. Needs a worker release that knows `recordMotionOnly`: an older server refuses the member as
+     * unknown.
      */
-    mediaCacheMotionOnly?: boolean | undefined
+    recordMotionOnly?: boolean | undefined
     /**
-     * Seconds before motion begins from which frames go to inference and, with `mediaCacheMotionOnly`, into the
-     * recording, 0 to 60; needs `motionDetect`. Every frame passes until motion detection first decides. The server's
-     * default is 0.5.
+     * Seconds before motion begins from which frames go to inference and, with `recordMotionOnly`, into the
+     * recording, 0 to 60; needs `motionDetect`. Wins over `motionDetect.motionPreRoll` and the Pop's `defaults`.
+     * Every frame passes until motion detection first decides. The server's default is 0.5.
      */
     motionPreRoll?: number | undefined
     /**
      * Seconds after motion is over (the motion gap, `motionGap`, after the last movement) through which frames still go
-     * to inference and, with `mediaCacheMotionOnly`, into the recording, 0 to 60; needs `motionDetect`. The server's
-     * default is 0.
+     * to inference and, with `recordMotionOnly`, into the recording, 0 to 60; needs `motionDetect`. Wins over
+     * `motionDetect.motionPostRoll` and the Pop's `defaults`. The server's default is 0.
      */
     motionPostRoll?: number | undefined
     /**

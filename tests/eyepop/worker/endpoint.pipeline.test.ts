@@ -401,13 +401,13 @@ describe('pipeline mode (SDK-27)', () => {
         const ep = endpoint()
         await ep.connect()
         const motionDetect = { motionDetect: true, motionGap: 3 }
-        await all(await ep.process({ source: { url: 'https://videos.example/a.mp4' }, motionDetect, mediaCacheSeconds: 600, mediaCacheReencode: true, mediaCacheMotionOnly: true, motionPreRoll: 1.5, motionPostRoll: 60 }))
-        await all(await ep.process({ source: { url: 'https://videos.example/b.mp4' }, motionDetect, mediaCacheSeconds: 600, mediaCacheReencode: true, mediaCacheMotionOnly: true }))
+        await all(await ep.process({ source: { url: 'https://videos.example/a.mp4' }, motionDetect, mediaCacheSeconds: 600, mediaCacheReencode: true, recordMotionOnly: true, motionPreRoll: 1.5, motionPostRoll: 60 }))
+        await all(await ep.process({ source: { url: 'https://videos.example/b.mp4' }, motionDetect, mediaCacheSeconds: 600, mediaCacheReencode: true, recordMotionOnly: true }))
         await all(await ep.process({ source: { url: 'https://videos.example/c.mp4' }, mediaCacheSeconds: 600 }))
         await ep.disconnect()
         const [first, second, third] = sources(only()) as [Record<string, any>, Record<string, any>, Record<string, any>]
-        expect(first).toMatchObject({ mediaCacheMotionOnly: true, motionPreRoll: 1.5, motionPostRoll: 60 })
-        expect(second['mediaCacheMotionOnly']).toBe(true)
+        expect(first).toMatchObject({ recordMotionOnly: true, motionPreRoll: 1.5, motionPostRoll: 60 })
+        expect(second['recordMotionOnly']).toBe(true)
         expect(second).not.toHaveProperty('motionPreRoll')
         expect(second).not.toHaveProperty('motionPostRoll')
         expect(Object.keys(third).filter(key => key.startsWith('mediaCacheMotion'))).toEqual([])
@@ -420,20 +420,43 @@ describe('pipeline mode (SDK-27)', () => {
         await ep.disconnect()
         const [first] = sources(only()) as [Record<string, any>]
         expect(first).toMatchObject({ motionPreRoll: 0.5, motionPostRoll: 3 })
-        expect(first).not.toHaveProperty('mediaCacheMotionOnly')
+        expect(first).not.toHaveProperty('recordMotionOnly')
+    })
+
+    test('recordMotionOnly needs no mediaCacheReencode: it is left to the server to turn on', async () => {
+        const ep = endpoint()
+        await ep.connect()
+        await all(await ep.process({ source: { url: 'https://videos.example/a.mp4' }, motionDetect: { motionDetect: true }, mediaCacheSeconds: 600, recordMotionOnly: true }))
+        await ep.disconnect()
+        const [first] = sources(only()) as [Record<string, any>]
+        expect(first['recordMotionOnly']).toBe(true)
+        expect(first).not.toHaveProperty('mediaCacheReencode')
+    })
+
+    test('rolls in motionDetect go on the setSource, and a roll on the source wins over them', async () => {
+        const ep = endpoint()
+        await ep.connect()
+        const motionDetect = { motionDetect: true, motionPreRoll: 2, motionPostRoll: 4 }
+        await all(await ep.process({ source: { url: 'https://videos.example/a.mp4' }, motionDetect }))
+        await all(await ep.process({ source: { url: 'https://videos.example/b.mp4' }, motionDetect, motionPreRoll: 1 }))
+        await ep.disconnect()
+        const [first, second] = sources(only()) as [Record<string, any>, Record<string, any>]
+        expect(first).toMatchObject({ motionPreRoll: 2, motionPostRoll: 4 })
+        expect(second).toMatchObject({ motionPreRoll: 1, motionPostRoll: 4 })
     })
 
     // Each refusal is pinned to its member by a request that differs only there and is accepted
     const motion = { motionDetect: true }
-    const recorded = { mediaCacheMotionOnly: true, mediaCacheReencode: true, mediaCacheSeconds: 600 }
+    const recorded = { recordMotionOnly: true, mediaCacheReencode: true, mediaCacheSeconds: 600 }
     test.each([
         ['without motion detection', { ...recorded }, { ...recorded, motionDetect: motion }],
         ['with motion detection off', { ...recorded, motionDetect: { motionDetect: false } }, { ...recorded, motionDetect: motion }],
-        ['without re-encoding', { ...recorded, motionDetect: motion, mediaCacheReencode: undefined }, { ...recorded, motionDetect: motion }],
         ['with re-encoding off', { ...recorded, motionDetect: motion, mediaCacheReencode: false }, { ...recorded, motionDetect: motion }],
         ['on a source that does not record', { ...recorded, motionDetect: motion, mediaCacheSeconds: undefined }, { ...recorded, motionDetect: motion }],
+        ['a pre-roll in motionDetect above 60', { motionDetect: { motionDetect: true, motionPreRoll: 61 } }, { motionDetect: { motionDetect: true, motionPreRoll: 60 } }],
+        ['a post-roll in motionDetect with motion detection off', { motionDetect: { motionDetect: false, motionPostRoll: 1 } }, { motionDetect: { motionDetect: true, motionPostRoll: 1 } }],
         ['a pre-roll without motion detection', { motionPreRoll: 1 }, { motionPreRoll: 1, motionDetect: motion }],
-        ['a post-roll with motion detection off', { motionDetect: { motionDetect: false }, mediaCacheMotionOnly: false, motionPostRoll: 1 }, { motionDetect: motion, mediaCacheMotionOnly: false, motionPostRoll: 1 }],
+        ['a post-roll with motion detection off', { motionDetect: { motionDetect: false }, recordMotionOnly: false, motionPostRoll: 1 }, { motionDetect: motion, recordMotionOnly: false, motionPostRoll: 1 }],
         ['a pre-roll below 0', { ...recorded, motionDetect: motion, motionPreRoll: -1 }, { ...recorded, motionDetect: motion, motionPreRoll: 0 }],
         ['a post-roll above 60', { ...recorded, motionDetect: motion, motionPostRoll: 61 }, { ...recorded, motionDetect: motion, motionPostRoll: 60 }],
     ])('motion-only recording %s is refused before anything is sent', async (_name, params, accepted) => {
@@ -452,8 +475,8 @@ describe('pipeline mode (SDK-27)', () => {
     })
 
     test.each([
-        ['mediaCacheMotionOnly', { ...recorded, motionDetect: motion }],
-        ['mediaCacheMotionOnly: false', { mediaCacheMotionOnly: false }],
+        ['recordMotionOnly', { ...recorded, motionDetect: motion }],
+        ['recordMotionOnly: false', { recordMotionOnly: false }],
         ['motionPreRoll', { motionDetect: motion, motionPreRoll: 1 }],
         ['motionPostRoll', { motionDetect: motion, motionPostRoll: 1 }],
     ])('a group with %s is refused before anything is sent, and one without it is taken', async (_name, params) => {
@@ -474,7 +497,7 @@ describe('pipeline mode (SDK-27)', () => {
     test('motion-only recording is accepted for a dataset recording with the roll edges', async () => {
         const ep = endpoint()
         await ep.connect()
-        await all(await ep.process({ source: { url: 'https://videos.example/a.mp4' }, motionDetect: { motionDetect: true }, mediaCacheReencode: true, dataset: { uuid: '06b22d203f8f776b80006951157417ea' }, mediaCacheMotionOnly: true, motionPreRoll: 0, motionPostRoll: 60 }))
+        await all(await ep.process({ source: { url: 'https://videos.example/a.mp4' }, motionDetect: { motionDetect: true }, mediaCacheReencode: true, dataset: { uuid: '06b22d203f8f776b80006951157417ea' }, recordMotionOnly: true, motionPreRoll: 0, motionPostRoll: 60 }))
         await ep.disconnect()
         expect((sources(only())[0] as Record<string, any>)['motionPostRoll']).toBe(60)
     })
