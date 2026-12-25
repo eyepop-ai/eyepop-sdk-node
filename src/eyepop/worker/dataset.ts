@@ -1,6 +1,4 @@
 /**
- * Recording a source into a Dataset API dataset.
- *
  * A source may carry `dataset`: the server records it to the media cache and keeps it, with every prediction made on
  * it, for the dataset uploader to upload into the dataset. Pipeline mode sends it on the socket's `setSource`; a
  * worker session (a relayed pipeline's included) on the instance's source: the body of a url, asset or media stream
