@@ -9,6 +9,8 @@
  * on a worker session.
  */
 
+import type { ProcessParams } from './worker_types'
+
 /** Record this source into a Dataset API dataset; see `ProcessParams.dataset`. */
 export interface DatasetRecording {
     /** The dataset's uuid, with or without hyphens. */
@@ -231,4 +233,47 @@ export function datasetMember(dataset: DatasetRecording): Record<string, unknown
         ...(isSet(dataset.streamId) ? { streamId: dataset.streamId } : {}),
         ...(isSet(dataset.streamId) && isSet(dataset.streamName) ? { streamName: dataset.streamName } : {}),
     }
+}
+
+/** The longest `motionPreRoll` and `motionPostRoll`, in seconds. */
+export const MOTION_ROLL_MAX_SECONDS = 60
+
+/**
+ * Why the motion options cannot be sent as given, or `null` when they can (eyepop-pipeline#538): what every server
+ * refuses as `invalid_request`. The pre-roll and the post-roll (counted from when motion is over), 0 to 60 s, confine inference to the frames around
+ * motion and need `motionDetect` on. `mediaCacheMotionOnly` records only those spans and needs `motionDetect` on,
+ * `mediaCacheReencode: true` and a source that records (`mediaCacheSeconds` or `dataset`); a group takes none of them, `mediaCacheMotionOnly: false`
+ * included.
+ */
+export function motionOnlyProblem(params: ProcessParams, group: boolean): string | null {
+    const pre = params.motionPreRoll
+    const post = params.motionPostRoll
+    if (params.mediaCacheMotionOnly === undefined && pre === undefined && post === undefined) {
+        return null
+    }
+    if (group) {
+        return 'a group takes no mediaCacheMotionOnly, motionPreRoll or motionPostRoll: a group is still images'
+    }
+    for (const [name, value] of [['motionPreRoll', pre], ['motionPostRoll', post]] as const) {
+        if (value !== undefined && !(typeof value === 'number' && value >= 0 && value <= MOTION_ROLL_MAX_SECONDS)) {
+            return `${name} ${JSON.stringify(value)} is out of range: it is 0 to ${MOTION_ROLL_MAX_SECONDS} seconds`
+        }
+    }
+    const motion = !!params.motionDetect && params.motionDetect.motionDetect !== false
+    if ((pre !== undefined || post !== undefined) && !motion) {
+        return 'motionPreRoll and motionPostRoll need motionDetect: they are the frames around motion'
+    }
+    if (params.mediaCacheMotionOnly !== true) {
+        return null
+    }
+    if (!motion) {
+        return 'mediaCacheMotionOnly needs motionDetect: it records around motion'
+    }
+    if (params.mediaCacheReencode !== true) {
+        return 'mediaCacheMotionOnly needs mediaCacheReencode: true: a span starts with a keyframe of its own only when the recording is re-encoded'
+    }
+    if (params.mediaCacheSeconds === undefined && params.dataset === undefined) {
+        return 'mediaCacheMotionOnly needs a source that records: set mediaCacheSeconds or dataset'
+    }
+    return null
 }

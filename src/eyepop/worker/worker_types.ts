@@ -408,11 +408,34 @@ export interface SourceDefaults {
     camera?: Camera
     roi?: Area
     fps?: string
+    /**
+     * Run the Pop only while something moves.
+     */
     motionDetect?: boolean
+    /**
+     * How little of a grid cell has to change for it to count as moved, 0 to 1; higher reacts to smaller
+     * changes (default 0.75). Lower it, for example to 0.6, to ignore changes all over the frame such as
+     * rain or image noise at night.
+     */
     motionSensitivity?: number
+    /**
+     * The share of all grid cells that must move for the scene to count as moving, 0 to 1 (default 0.01:
+     * one cell of the default 10x10 grid). Raise it to ignore movement in a small part of the frame, or
+     * leave that part out with a region of interest.
+     */
     motionThreshold?: number
+    /**
+     * Whole seconds without motion before the motion counts as over, 1 to 60 (default 1). Raise it to keep
+     * short pauses inside one motion.
+     */
     motionGap?: number
+    /**
+     * Grid cells across, 8 to 32 (default 10). A finer grid catches smaller or more distant objects.
+     */
     motionGridX?: number
+    /**
+     * Grid cells down, 8 to 32 (default 10). A finer grid catches smaller or more distant objects.
+     */
     motionGridY?: number
 }
 
@@ -509,12 +532,39 @@ function validateSelectOperator(operator: PopForwardOperator): void {
     }
 }
 
+/**
+ * Run the Pop only while something moves. See
+ * https://docs.eyepop.ai/platform/sources-and-options/options/motion-detection
+ */
 export interface MotionDetectConfig {
+    /**
+     * Run the Pop only while something moves.
+     */
     motionDetect: boolean
+    /**
+     * How little of a grid cell has to change for it to count as moved, 0 to 1; higher reacts to smaller
+     * changes (default 0.75). Lower it, for example to 0.6, to ignore changes all over the frame such as
+     * rain or image noise at night.
+     */
     motionSensitivity?: number
+    /**
+     * The share of all grid cells that must move for the scene to count as moving, 0 to 1 (default 0.01:
+     * one cell of the default 10x10 grid). Raise it to ignore movement in a small part of the frame, or
+     * leave that part out with a region of interest.
+     */
     motionThreshold?: number
+    /**
+     * Whole seconds without motion before the motion counts as over, 1 to 60 (default 1). Raise it to keep
+     * short pauses inside one motion.
+     */
     motionGap?: number
+    /**
+     * Grid cells across, 8 to 32 (default 10). A finer grid catches smaller or more distant objects.
+     */
     motionGridX?: number
+    /**
+     * Grid cells down, 8 to 32 (default 10). A finer grid catches smaller or more distant objects.
+     */
     motionGridY?: number
 }
 
@@ -603,6 +653,30 @@ export interface ProcessParams {
      * API takes it with `mediaCacheSeconds` as it is.
      */
     mediaCacheReencode?: boolean | undefined
+    /**
+     * Record to the media cache only around motion (eyepop-pipeline#538): a recorded span runs from motion begin minus
+     * `motionPreRoll` to motion over plus `motionPostRoll` (whole frames, before the roi), and an idle camera writes
+     * no segments.
+     * Needs `motionDetect`, `mediaCacheReencode: true` and a source that records (`mediaCacheSeconds` or `dataset`); a
+     * group takes none of the three, `false` included. Each mistake is refused with `PipelineCommandError`
+     * `invalid_request` before anything is sent. Pipeline mode and a worker session's url or asset source send it; a
+     * session's upload routes take none of the three, so an upload ignores them unchecked and the endpoint logs a
+     * warning once. Needs a worker with eyepop-pipeline#539 and
+     * the matching eyepop-instance change: an older server refuses the member as unknown.
+     */
+    mediaCacheMotionOnly?: boolean | undefined
+    /**
+     * Seconds before motion begins from which frames go to inference and, with `mediaCacheMotionOnly`, into the
+     * recording, 0 to 60; needs `motionDetect`. Every frame passes until motion detection first decides. The server's
+     * default is 0.5.
+     */
+    motionPreRoll?: number | undefined
+    /**
+     * Seconds after motion is over (the motion gap, `motionGap`, after the last movement) through which frames still go
+     * to inference and, with `mediaCacheMotionOnly`, into the recording, 0 to 60; needs `motionDetect`. The server's
+     * default is 0.
+     */
+    motionPostRoll?: number | undefined
     /**
      * Record the source into a Dataset API dataset (AIW-236; eyepop-instance spec 029): its recording, cut into
      * chunks, becomes the dataset's assets and, with `annotate` (the default), every prediction made on it their

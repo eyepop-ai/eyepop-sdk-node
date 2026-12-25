@@ -21,6 +21,15 @@ function mediaCacheMembers(params: ProcessParams): Record<string, number | boole
     if (params.mediaCacheReencode !== undefined) {
         members['mediaCacheReencode'] = params.mediaCacheReencode
     }
+    if (params.mediaCacheMotionOnly !== undefined) {
+        members['mediaCacheMotionOnly'] = params.mediaCacheMotionOnly
+    }
+    if (params.motionPreRoll !== undefined) {
+        members['motionPreRoll'] = params.motionPreRoll
+    }
+    if (params.motionPostRoll !== undefined) {
+        members['motionPostRoll'] = params.motionPostRoll
+    }
     return members
 }
 
@@ -44,7 +53,7 @@ function sourceRefusal(prefix: string, status: number, text: string, withDataset
 
 /**
  * The media cache query parameters an upload sends: mediaCacheSeconds only. The instance's upload routes do not
- * read mediaCacheReencode, so it is not sent; the session backend tells the caller it has no effect there.
+ * read mediaCacheReencode or the mediaCacheMotion* members, so they are not sent; the session backend tells the caller it has no effect there.
  */
 export function uploadMediaCacheQuery(params: ProcessParams): Record<string, string> {
     return params.mediaCacheSeconds !== undefined ? { mediaCacheSeconds: String(params.mediaCacheSeconds) } : {}

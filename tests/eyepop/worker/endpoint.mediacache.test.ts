@@ -88,4 +88,59 @@ describe('a worker session records a source to the media cache (spec 024)', () =
         expect(queries[0]).not.toHaveProperty('mediaCacheReencode')
         expect(warnings.filter(line => line.includes('mediaCacheReencode has no effect'))).toHaveLength(1)
     })
+
+    test('mediaCacheMotionOnly and its rolls go in the body of a url source; an upload ignores them unchecked and the endpoint warns once (eyepop-pipeline#538)', async () => {
+        const popId = uuidv4()
+        const pipelineId = uuidv4()
+        prepMockServer(server, popId, pipelineId)
+        const bodies: Array<Record<string, any>> = []
+        const queries: Array<Record<string, any>> = []
+        server.patch(`/worker/pipelines/${pipelineId}/source`).mockImplementation(async ctx => {
+            // @ts-ignore
+            bodies.push(ctx.request.body as Record<string, any>)
+            ctx.status = 200
+            ctx.response.headers['content-type'] = 'application/json'
+            ctx.body = JSON.stringify({ timestamp: 0 })
+        })
+        server.post(`/worker/pipelines/${pipelineId}/source`).mockImplementation(async ctx => {
+            queries.push({ ...ctx.request.query })
+            await ctx.request.req.toArray()
+            ctx.status = 200
+            ctx.response.headers['content-type'] = 'application/json'
+            ctx.body = JSON.stringify({ timestamp: 0 })
+        })
+        const warnings: string[] = []
+        const logger = pino({ level: 'warn' }, { write: (line: string) => warnings.push(JSON.parse(line).msg) })
+        const endpoint = EyePop.workerEndpoint({ eyepopUrl: server.getURL().toString(), auth: { apiKey: uuidv4() }, popId, stopJobs: false, isPipelineMode: false, logger })
+        const motion = { motionDetect: true }
+        try {
+            await endpoint.connect()
+            for await (const _ of await endpoint.process({ source: { url: 'rtsp://camera.example/1' }, motionDetect: motion, mediaCacheSeconds: 3600, mediaCacheReencode: true, mediaCacheMotionOnly: true, motionPreRoll: 1.5, motionPostRoll: 0 })) {
+            }
+            for await (const _ of await endpoint.process({ source: { url: 'rtsp://camera.example/2' }, mediaCacheSeconds: 3600 })) {
+            }
+            for await (const _ of await endpoint.process({ source: { path: './tests/test.jpg' }, motionDetect: motion, mediaCacheSeconds: 60, mediaCacheReencode: true, mediaCacheMotionOnly: true, motionPreRoll: 1, motionPostRoll: 2 })) {
+            }
+            // an upload is not checked for members it ignores: no motionDetect, no recording
+            for await (const _ of await endpoint.process({ source: { path: './tests/test.jpg' }, mediaCacheMotionOnly: true, motionPreRoll: 1, motionPostRoll: 2 })) {
+            }
+            for await (const _ of await endpoint.process({ source: { url: 'file://./tests/test.jpg' }, motionPreRoll: 1 })) {
+            }
+        } finally {
+            await endpoint.disconnect()
+        }
+        const motionMembers = ['mediaCacheMotionOnly', 'motionPreRoll', 'motionPostRoll']
+        expect(bodies).toHaveLength(2)
+        expect(bodies[0]).toMatchObject({ mediaCacheMotionOnly: true, motionPreRoll: 1.5, motionPostRoll: 0 })
+        for (const member of motionMembers) {
+            expect(bodies[1]).not.toHaveProperty(member)
+        }
+        expect(queries).toHaveLength(3)
+        for (const query of queries) {
+            for (const member of motionMembers) {
+                expect(query).not.toHaveProperty(member)
+            }
+        }
+        expect(warnings.filter(line => line.includes('mediaCacheMotionOnly, motionPreRoll'))).toHaveLength(1)
+    })
 })
