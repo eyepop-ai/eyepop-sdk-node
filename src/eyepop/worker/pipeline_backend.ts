@@ -458,6 +458,9 @@ export class PipelineJob implements ResultStream {
         if (this.params.mediaCacheReencode !== undefined) {
             command['mediaCacheReencode'] = this.params.mediaCacheReencode
         }
+        if (this.params.recordingQuality !== undefined) {
+            command['recordingQuality'] = this.params.recordingQuality
+        }
         if (this.params.recordMotionOnly !== undefined) {
             command['recordMotionOnly'] = this.params.recordMotionOnly
         }

@@ -6,6 +6,7 @@ import {
     PipelineConfigurationError,
     PipelineSocketClosedError,
     PipelineSourceError,
+    RecordingQuality,
     Pop,
     RelayConfigurationError,
     SourceOutput,
@@ -382,7 +383,7 @@ describe('pipeline mode (SDK-27)', () => {
     test('mediaCacheSeconds and mediaCacheReencode go on the setSource, and a recording job gets its mediaId (spec 024)', async () => {
         const ep = endpoint()
         await ep.connect()
-        const recorded = await ep.process({ source: { url: 'https://videos.example/a.mp4' }, mediaCacheSeconds: 600, mediaCacheReencode: true })
+        const recorded = await ep.process({ source: { url: 'https://videos.example/a.mp4' }, mediaCacheSeconds: 600, mediaCacheReencode: true, recordingQuality: RecordingQuality.HIGHEST })
         await all(recorded)
         const plain = await ep.process({ source: { url: 'https://videos.example/b.mp4' } })
         await all(plain)
@@ -392,6 +393,8 @@ describe('pipeline mode (SDK-27)', () => {
         expect(first['mediaCacheReencode']).toBe(true)
         expect(second).not.toHaveProperty('mediaCacheSeconds')
         expect(second).not.toHaveProperty('mediaCacheReencode')
+        expect(first['recordingQuality']).toBe('highest')
+        expect(second).not.toHaveProperty('recordingQuality')
         expect(recorded.mediaId).toBe(`v1.media-of-${first['id']}`)
         expect(plain.mediaId).toBeUndefined()
         expect(warnings).toEqual([])

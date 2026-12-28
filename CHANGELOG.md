@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- `recordingQuality` (`RecordingQuality.STANDARD`, `HIGH`, `HIGHEST`) on the source parameters, sent only when set. Needs worker 4.36.0 or later.
+
+### Changed
+
+- A worker session's upload now sends `mediaCacheReencode` in its query, which instances read since eyepop-instance#726, and no longer warns that it has no effect. **Client impact:** an upload with `mediaCacheReencode: true` is now recorded encoded again.
+
 ## [4.12.1] - 2026-12-25
 
 ### Changed

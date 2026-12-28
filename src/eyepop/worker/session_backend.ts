@@ -134,17 +134,11 @@ export class SessionBackend implements WorkerBackend {
     // The relayed changePop calls, in order; each runs once the one before it settled.
     private _relayChange: Promise<void> = Promise.resolve()
 
-    // An upload ignores mediaCacheReencode; the endpoint says so once.
-    private _warnedUploadReencode = false
     private _warnedUploadMotionOnly = false
 
     constructor(private readonly ctx: WorkerContext) {}
 
-    private warnUploadReencode(params: ProcessParams): void {
-        if (params.mediaCacheReencode !== undefined && !this._warnedUploadReencode) {
-            this._warnedUploadReencode = true
-            this.ctx.logger.warn('mediaCacheReencode has no effect for an upload on a worker session; it applies to a url or an asset source')
-        }
+    private warnUploadMotionOnly(params: ProcessParams): void {
         if ((params.recordMotionOnly !== undefined || params.motionPreRoll !== undefined || params.motionPostRoll !== undefined) && !this._warnedUploadMotionOnly) {
             this._warnedUploadMotionOnly = true
             this.ctx.logger.warn('recordMotionOnly, motionPreRoll and motionPostRoll have no effect for an upload on a worker session; they apply to a url or an asset source')
@@ -336,7 +330,7 @@ export class SessionBackend implements WorkerBackend {
     }
 
     private async uploadGroup(paths: string[], params: ProcessParams): Promise<ResultStream> {
-        this.warnUploadReencode(params)
+        this.warnUploadMotionOnly(params)
         this.refuseUploadOutputs(params)
         await this.ensureTransientPipelineStarted()
         const client = this.ctx.client()
@@ -361,7 +355,7 @@ export class SessionBackend implements WorkerBackend {
     }
 
     private async uploadStreamGroup(streams: Array<ReadableStream<Uint8Array> | Blob | BufferSource>, mimeTypes: string[] | undefined, params: ProcessParams): Promise<ResultStream> {
-        this.warnUploadReencode(params)
+        this.warnUploadMotionOnly(params)
         this.refuseUploadOutputs(params)
         await this.ensureTransientPipelineStarted()
         const client = this.ctx.client()
@@ -432,7 +426,7 @@ export class SessionBackend implements WorkerBackend {
 
     private async uploadFile(source: FileSource, params: ProcessParams): Promise<ResultStream> {
         this.refuseUploadOutputs(params)
-        this.warnUploadReencode(params)
+        this.warnUploadMotionOnly(params)
         return await this.startConnected(
             async client =>
                 new UploadJob(
@@ -453,7 +447,7 @@ export class SessionBackend implements WorkerBackend {
 
     private async uploadStream(source: StreamSource, params: ProcessParams): Promise<ResultStream> {
         this.refuseUploadOutputs(params)
-        this.warnUploadReencode(params)
+        this.warnUploadMotionOnly(params)
         const { paced } = livePacing(source)
         // live and paced go to the session's instance as isLive and paced; an instance that predates
         // paced ignores it and paces every live upload
@@ -469,7 +463,7 @@ export class SessionBackend implements WorkerBackend {
 
     private async uploadPath(source: PathSource, params: ProcessParams): Promise<ResultStream> {
         this.refuseUploadOutputs(params)
-        this.warnUploadReencode(params)
+        this.warnUploadMotionOnly(params)
         return await this.startConnected(async client => {
             const streamSource = await this.resolvePath(source)
             let firstStreamPending = true

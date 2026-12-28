@@ -23,6 +23,7 @@ const PROCESS_PARAMS_MEMBERS: Record<keyof ProcessParams, true> = {
     rtspForceNonCompliantUrl: true,
     mediaCacheSeconds: true,
     mediaCacheReencode: true,
+    recordingQuality: true,
     recordMotionOnly: true,
     motionPreRoll: true,
     motionPostRoll: true,
