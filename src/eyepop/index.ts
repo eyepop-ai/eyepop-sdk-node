@@ -127,6 +127,7 @@ export {
     PipelineWarning,
     VideoMode,
     RecordingQuality,
+    CameraCapture,
     ComponentParams,
     ProcessParams,
     ProcessRequest,

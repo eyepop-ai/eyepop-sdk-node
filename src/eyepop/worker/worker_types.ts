@@ -640,11 +640,43 @@ export function validateTargetResolution(target: TargetResolution): void {
     }
 }
 
+/**
+ * The mode a camera (a `v4l2://` url source) is opened in, and what a recording keeps. What is set is met
+ * exactly, a rate within 0.2%, or the source fails with the modes the camera offers. `width` and `height`
+ * come together; `fps` is a fraction such as `'30'` or `'30000/1001'`. A size alone takes its highest rate,
+ * a rate alone the largest size that has it. The source's `fps` and `targetResolution` apply to inference only.
+ */
+export interface CameraCapture {
+    width?: number
+    height?: number
+    fps?: string
+}
+
+/** Throw if a capture mode is one no camera could be asked for. */
+export function validateCameraCapture(capture: CameraCapture): void {
+    const unknown = Object.keys(capture).filter(key => !['width', 'height', 'fps'].includes(key))
+    if (unknown.length > 0) {
+        throw new Error(`capture takes width, height and fps, not ${unknown.join(', ')}`)
+    }
+    const side = (value: number | undefined) => value !== undefined && Number.isInteger(value) && value >= 64 && value <= 32767
+    if ((capture.width !== undefined || capture.height !== undefined) && !(side(capture.width) && side(capture.height))) {
+        throw new Error('capture needs width and height together, each a whole number from 64 to 32767')
+    }
+    if (capture.fps !== undefined && !/^[1-9]\d*(\/[1-9]\d*)?$/.test(capture.fps)) {
+        throw new Error(`capture.fps must be a positive fraction such as "30" or "30000/1001", not ${capture.fps}`)
+    }
+}
+
 export interface ProcessParams {
     componentParams?: ComponentParams[] | undefined
     motionDetect?: MotionDetectConfig | undefined
     roi?: Area | undefined
     fps?: string | undefined
+    /**
+     * The mode a `v4l2://` camera is opened in, for a url source on a worker session; see {@link CameraCapture}.
+     * Needs worker 4.36.0; an older one ignores it.
+     */
+    capture?: CameraCapture | undefined
     /** The box the video, or a group's images, are scaled down to fit inside; see {@link TargetResolution}. */
     targetResolution?: TargetResolution | undefined
     /**

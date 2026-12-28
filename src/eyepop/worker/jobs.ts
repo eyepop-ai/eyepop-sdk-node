@@ -587,6 +587,7 @@ export class LoadFromJob extends AbstractJob {
             params: this._params.componentParams,
             roi: this._params.roi,
             fps: this._params.fps,
+            capture: this._params.capture,
             targetResolution: this._params.targetResolution,
             camera: this._params.camera,
             version: this._version,
