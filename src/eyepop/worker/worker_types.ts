@@ -650,12 +650,17 @@ export interface CameraCapture {
     width?: number
     height?: number
     fps?: string
+    /**
+     * `'auto'` or milliseconds with at most one decimal, such as `'8.3'`. Unset leaves the camera's exposure
+     * controls alone; a shorter exposure blurs less and needs more light. It never chooses the mode.
+     */
+    exposure?: string
 }
 
 export function captureProblem(capture: CameraCapture): string | null {
-    const unknown = Object.keys(capture).filter(key => !['width', 'height', 'fps'].includes(key))
+    const unknown = Object.keys(capture).filter(key => !['width', 'height', 'fps', 'exposure'].includes(key))
     if (unknown.length > 0) {
-        return `capture takes width, height and fps, not ${unknown.join(', ')}`
+        return `capture takes width, height, fps and exposure, not ${unknown.join(', ')}`
     }
     const side = (value: number | undefined) => value !== undefined && Number.isInteger(value) && value >= 64 && value <= 32767
     if ((capture.width !== undefined || capture.height !== undefined) && !(side(capture.width) && side(capture.height))) {
@@ -663,6 +668,10 @@ export function captureProblem(capture: CameraCapture): string | null {
     }
     if (capture.fps !== undefined && !/^[1-9]\d*(\/[1-9]\d*)?$/.test(capture.fps)) {
         return `capture.fps must be a positive fraction such as "30" or "30000/1001", not ${capture.fps}`
+    }
+    const exposure = capture.exposure
+    if (exposure !== undefined && exposure !== 'auto' && !(/^(0|[1-9]\d{0,4})(\.\d)?$/.test(exposure) && Number(exposure) > 0)) {
+        return `capture.exposure must be "auto" or milliseconds with at most one decimal, such as "8.3", not ${exposure}`
     }
     return null
 }
