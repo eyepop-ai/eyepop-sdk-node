@@ -13,13 +13,16 @@ import { PipelineCommandError } from './pipeline_backend'
 type UploadBody = ReadableStream<Uint8Array> | Blob | BufferSource
 
 /** The media cache members a source sends, the instance's names; an unset one is left out. */
-function mediaCacheMembers(params: ProcessParams): Record<string, number | boolean> {
-    const members: Record<string, number | boolean> = {}
+function mediaCacheMembers(params: ProcessParams): Record<string, number | boolean | string> {
+    const members: Record<string, number | boolean | string> = {}
     if (params.mediaCacheSeconds !== undefined) {
         members['mediaCacheSeconds'] = params.mediaCacheSeconds
     }
     if (params.mediaCacheReencode !== undefined) {
         members['mediaCacheReencode'] = params.mediaCacheReencode
+    }
+    if (params.recordingQuality !== undefined) {
+        members['recordingQuality'] = params.recordingQuality
     }
     if (params.recordMotionOnly !== undefined) {
         members['recordMotionOnly'] = params.recordMotionOnly
@@ -63,11 +66,21 @@ function sourceRefusal(prefix: string, status: number, text: string, withDataset
 }
 
 /**
- * The media cache query parameters an upload sends: mediaCacheSeconds only. The instance's upload routes do not
- * read mediaCacheReencode, recordMotionOnly or the source's rolls, so they are not sent; the session backend tells the caller it has no effect there.
+ * The media cache query parameters an upload sends. The instance's upload routes do not read recordMotionOnly or
+ * the source's rolls, so they are not sent; the session backend tells the caller they have no effect there.
  */
 export function uploadMediaCacheQuery(params: ProcessParams): Record<string, string> {
-    return params.mediaCacheSeconds !== undefined ? { mediaCacheSeconds: String(params.mediaCacheSeconds) } : {}
+    const query: Record<string, string> = {}
+    if (params.mediaCacheSeconds !== undefined) {
+        query['mediaCacheSeconds'] = String(params.mediaCacheSeconds)
+    }
+    if (params.mediaCacheReencode !== undefined) {
+        query['mediaCacheReencode'] = String(params.mediaCacheReencode)
+    }
+    if (params.recordingQuality !== undefined) {
+        query['recordingQuality'] = params.recordingQuality
+    }
+    return query
 }
 
 /** How long the end of a result stream waits for its side request (the upload beside it) to settle. */

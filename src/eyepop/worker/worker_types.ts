@@ -53,6 +53,13 @@ export enum VideoMode {
     BUFFER = 'buffer',
 }
 
+/** How much of the frames a recording that is encoded again keeps; the server's default is standard. */
+export enum RecordingQuality {
+    STANDARD = 'standard',
+    HIGH = 'high',
+    HIGHEST = 'highest',
+}
+
 export interface FileSource {
     readonly file: File
     readonly videoMode?: VideoMode | undefined
@@ -670,10 +677,18 @@ export interface ProcessParams {
     /**
      * Record the source encoded again from its decode, with a keyframe every 2 s, for a camera that sends
      * keyframes too rarely. Takes effect with `mediaCacheSeconds`. On a worker session it applies to a url or an
-     * asset source only: an upload ignores it, and the endpoint logs a warning once. In pipeline mode the pipeline
+     * asset source or an upload. In pipeline mode the pipeline
      * API takes it with `mediaCacheSeconds` as it is.
      */
     mediaCacheReencode?: boolean | undefined
+    /**
+     * How much of the frames a recording that is encoded again keeps: `STANDARD` (the server's default) to watch
+     * back what happened, `HIGH` for small or faint detail such as data to train on, `HIGHEST` for the faintest
+     * detail such as surface defects. Applies only where the server encodes (`mediaCacheReencode`,
+     * `recordMotionOnly`, or a source it cannot record as it came), and not to live detection. Needs worker 4.36.0
+     * or later; an older pipeline API refuses it and an older instance ignores it.
+     */
+    recordingQuality?: RecordingQuality | undefined
     /**
      * Record only around motion, to the media cache or a dataset: a recorded span runs from motion begin minus
      * `motionPreRoll` to motion over plus `motionPostRoll` (whole frames, before the roi), and an idle camera writes

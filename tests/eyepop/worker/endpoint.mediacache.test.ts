@@ -1,4 +1,4 @@
-import { EyePop } from '../../../src/eyepop'
+import { RecordingQuality, EyePop } from '../../../src/eyepop'
 
 import { MockServer } from 'jest-mock-server'
 import { describe, expect, test } from '@jest/globals'
@@ -45,7 +45,7 @@ describe('a worker session records a source to the media cache (spec 024)', () =
         const endpoint = EyePop.workerEndpoint({ eyepopUrl: server.getURL().toString(), auth: { apiKey: uuidv4() }, popId, stopJobs: false, isPipelineMode: false })
         try {
             await endpoint.connect()
-            for await (const _ of await endpoint.process({ source: { url: 'rtsp://camera.example/1' }, mediaCacheSeconds: 3600, mediaCacheReencode: true })) {
+            for await (const _ of await endpoint.process({ source: { url: 'rtsp://camera.example/1' }, mediaCacheSeconds: 3600, mediaCacheReencode: true, recordingQuality: RecordingQuality.HIGH })) {
             }
             for await (const _ of await endpoint.process({ source: { url: 'rtsp://camera.example/2' } })) {
             }
@@ -57,9 +57,11 @@ describe('a worker session records a source to the media cache (spec 024)', () =
         expect(bodies[0]?.['mediaCacheReencode']).toBe(true)
         expect(bodies[1]).not.toHaveProperty('mediaCacheSeconds')
         expect(bodies[1]).not.toHaveProperty('mediaCacheReencode')
+        expect(bodies[0]?.['recordingQuality']).toBe('high')
+        expect(bodies[1]).not.toHaveProperty('recordingQuality')
     })
 
-    test('an upload sends mediaCacheSeconds in its query but not mediaCacheReencode, and the endpoint warns once', async () => {
+    test('an upload sends its recording options in its query, without a warning', async () => {
         const popId = uuidv4()
         const pipelineId = uuidv4()
         prepMockServer(server, popId, pipelineId)
@@ -76,17 +78,20 @@ describe('a worker session records a source to the media cache (spec 024)', () =
         const endpoint = EyePop.workerEndpoint({ eyepopUrl: server.getURL().toString(), auth: { apiKey: uuidv4() }, popId, stopJobs: false, isPipelineMode: false, logger })
         try {
             await endpoint.connect()
-            for (let i = 0; i < 2; i++) {
-                for await (const _ of await endpoint.process({ source: { path: './tests/test.jpg' }, mediaCacheSeconds: 60, mediaCacheReencode: true })) {
-                }
+            for await (const _ of await endpoint.process({ source: { path: './tests/test.jpg' }, mediaCacheSeconds: 60, mediaCacheReencode: true, recordingQuality: RecordingQuality.HIGHEST })) {
+            }
+            for await (const _ of await endpoint.process({ source: { path: './tests/test.jpg' } })) {
             }
         } finally {
             await endpoint.disconnect()
         }
         expect(queries).toHaveLength(2)
         expect(queries[0]?.['mediaCacheSeconds']).toBe('60')
-        expect(queries[0]).not.toHaveProperty('mediaCacheReencode')
-        expect(warnings.filter(line => line.includes('mediaCacheReencode has no effect'))).toHaveLength(1)
+        expect(queries[0]?.['mediaCacheReencode']).toBe('true')
+        expect(queries[0]?.['recordingQuality']).toBe('highest')
+        expect(queries[1]).not.toHaveProperty('mediaCacheReencode')
+        expect(queries[1]).not.toHaveProperty('recordingQuality')
+        expect(warnings).toEqual([])
     })
 
     test('recordMotionOnly and its rolls go in the body of a url source; an upload ignores them unchecked and the endpoint warns once (eyepop-pipeline#538)', async () => {
