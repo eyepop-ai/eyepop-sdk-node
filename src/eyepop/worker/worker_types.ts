@@ -666,11 +666,11 @@ export function captureProblem(capture: CameraCapture): string | null {
     if ((capture.width !== undefined || capture.height !== undefined) && !(side(capture.width) && side(capture.height))) {
         return 'capture needs width and height together, each a whole number from 64 to 32767'
     }
-    if (capture.fps !== undefined && !/^[1-9]\d*(\/[1-9]\d*)?$/.test(capture.fps)) {
+    if (capture.fps !== undefined && !(typeof capture.fps === 'string' && /^[1-9]\d*(\/[1-9]\d*)?$/.test(capture.fps))) {
         return `capture.fps must be a positive fraction such as "30" or "30000/1001", not ${capture.fps}`
     }
     const exposure = capture.exposure
-    if (exposure !== undefined && exposure !== 'auto' && !(/^(0|[1-9]\d{0,4})(\.\d)?$/.test(exposure) && Number(exposure) > 0)) {
+    if (exposure !== undefined && exposure !== 'auto' && !(typeof exposure === 'string' && /^(0|[1-9]\d{0,4})(\.\d)?$/.test(exposure) && Number(exposure) > 0)) {
         return `capture.exposure must be "auto" or milliseconds with at most one decimal, such as "8.3", not ${exposure}`
     }
     return null
