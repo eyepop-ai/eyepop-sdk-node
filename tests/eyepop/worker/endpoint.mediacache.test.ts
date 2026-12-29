@@ -45,7 +45,7 @@ describe('a worker session records a source to the media cache (spec 024)', () =
         const endpoint = EyePop.workerEndpoint({ eyepopUrl: server.getURL().toString(), auth: { apiKey: uuidv4() }, popId, stopJobs: false, isPipelineMode: false })
         try {
             await endpoint.connect()
-            for await (const _ of await endpoint.process({ source: { url: 'rtsp://camera.example/1' }, mediaCacheSeconds: 3600, mediaCacheReencode: true, recordingQuality: RecordingQuality.HIGH })) {
+            for await (const _ of await endpoint.process({ source: { url: 'v4l2:///dev/video0' }, mediaCacheSeconds: 3600, mediaCacheReencode: true, recordingQuality: RecordingQuality.HIGH, capture: { width: 1920, height: 1080, fps: '30' } })) {
             }
             for await (const _ of await endpoint.process({ source: { url: 'rtsp://camera.example/2' } })) {
             }
@@ -59,6 +59,8 @@ describe('a worker session records a source to the media cache (spec 024)', () =
         expect(bodies[1]).not.toHaveProperty('mediaCacheReencode')
         expect(bodies[0]?.['recordingQuality']).toBe('high')
         expect(bodies[1]).not.toHaveProperty('recordingQuality')
+        expect(bodies[0]?.['capture']).toEqual({ width: 1920, height: 1080, fps: '30' })
+        expect(bodies[1]).not.toHaveProperty('capture')
     })
 
     test('an upload sends its recording options in its query, without a warning', async () => {

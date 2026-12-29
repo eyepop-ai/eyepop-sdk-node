@@ -2,7 +2,7 @@ import { Endpoint } from '../endpoint'
 import { Session } from '../types'
 import { LocalAuth, resolveAuth } from '../options'
 import { WorkerOptions } from '../worker/worker_options'
-import { AssetUuidSource, ComponentParams, FileSource, PathSource, Pop, ProcessParams, ProcessRequest, ResultStream, Source, StreamSource, UrlSource, WorkerSession, validatePop, validateTargetResolution } from '../worker/worker_types'
+import { AssetUuidSource, ComponentParams, FileSource, PathSource, Pop, ProcessParams, ProcessRequest, ResultStream, Source, StreamSource, UrlSource, WorkerSession, validatePop, captureProblem, validateTargetResolution } from '../worker/worker_types'
 import { validateSourceOutputs } from './outputs'
 import { datasetProblem, DatasetRecordingStatus, motionOnlyProblem } from './dataset'
 import { RelayConfigurationError } from './relay'
@@ -18,6 +18,7 @@ const PROCESS_PARAMS_MEMBERS: Record<keyof ProcessParams, true> = {
     motionDetect: true,
     roi: true,
     fps: true,
+    capture: true,
     targetResolution: true,
     camera: true,
     rtspForceNonCompliantUrl: true,
@@ -168,6 +169,7 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
                 asset: (request.source as AssetUuidSource).assetUuid !== undefined,
                 group: false,
                 sessionUpload: this.options().isPipelineMode !== true && isUpload(request.source),
+                camera: (request.source as UrlSource).url?.startsWith('v4l2://') === true,
             })
             return await this.submit({ kind: 'source', source: request.source, params: request })
         } else {
@@ -188,11 +190,17 @@ export class WorkerEndpoint extends Endpoint<WorkerEndpoint> implements MediaRea
      * concurrency limit is acquired, so a request that can never be sent
      * does not hold a slot.
      */
-    private validateProcessParams(params: ProcessParams, still: boolean, source: { asset: boolean; group: boolean; sessionUpload: boolean }): void {
+    private validateProcessParams(params: ProcessParams, still: boolean, source: { asset: boolean; group: boolean; sessionUpload: boolean; camera?: boolean }): void {
         // the cloud delivers the outputs of pipeline mode and of a relayed pipeline
         validateSourceOutputs(params.outputs, params.events, { cloud: this.options().isPipelineMode === true || this.options().relay === true, still })
         if (params.camera !== undefined) {
             validateCamera(params.camera)
+        }
+        if (params.capture !== undefined) {
+            const problem = source.camera !== true || this.options().isPipelineMode === true ? 'capture is for a camera: a v4l2:// url source on a worker session' : captureProblem(params.capture)
+            if (problem !== null) {
+                throw new PipelineCommandError('invalid_request', problem)
+            }
         }
         if (params.targetResolution !== undefined) {
             validateTargetResolution(params.targetResolution)

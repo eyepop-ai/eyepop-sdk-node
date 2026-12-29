@@ -4,6 +4,7 @@
 
 ### Added
 
+- **`process()` takes `capture: { width, height, fps, exposure }`** on a url source, the mode a `v4l2://` camera is opened in and its exposure (worker 4.36.0). **Behavior change in that worker:** `fps` and `targetResolution` on a camera apply to inference only and no longer choose its mode, so a camera source with either captures and records at the camera's own size and rate. Name the smaller mode in `capture` to keep it.
 - `recordingQuality` (`RecordingQuality.STANDARD`, `HIGH`, `HIGHEST`) on the source parameters, sent only when set. Needs worker 4.36.0 or later.
 
 ### Changed
