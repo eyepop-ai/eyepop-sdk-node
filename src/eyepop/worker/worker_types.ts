@@ -652,19 +652,19 @@ export interface CameraCapture {
     fps?: string
 }
 
-/** Throw if a capture mode is one no camera could be asked for. */
-export function validateCameraCapture(capture: CameraCapture): void {
+export function captureProblem(capture: CameraCapture): string | null {
     const unknown = Object.keys(capture).filter(key => !['width', 'height', 'fps'].includes(key))
     if (unknown.length > 0) {
-        throw new Error(`capture takes width, height and fps, not ${unknown.join(', ')}`)
+        return `capture takes width, height and fps, not ${unknown.join(', ')}`
     }
     const side = (value: number | undefined) => value !== undefined && Number.isInteger(value) && value >= 64 && value <= 32767
     if ((capture.width !== undefined || capture.height !== undefined) && !(side(capture.width) && side(capture.height))) {
-        throw new Error('capture needs width and height together, each a whole number from 64 to 32767')
+        return 'capture needs width and height together, each a whole number from 64 to 32767'
     }
     if (capture.fps !== undefined && !/^[1-9]\d*(\/[1-9]\d*)?$/.test(capture.fps)) {
-        throw new Error(`capture.fps must be a positive fraction such as "30" or "30000/1001", not ${capture.fps}`)
+        return `capture.fps must be a positive fraction such as "30" or "30000/1001", not ${capture.fps}`
     }
+    return null
 }
 
 export interface ProcessParams {

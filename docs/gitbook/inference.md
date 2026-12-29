@@ -1,13 +1,3 @@
-## Camera capture mode
-
-A camera on the instance's machine is opened in the mode `capture` names, and records at it:
-
-```typescript
-await endpoint.process({ source: { url: 'v4l2:///dev/video0' }, capture: { width: 1920, height: 1080, fps: '30' }, fps: '5' })
-```
-
-Here the camera captures 1080p at 30 frames a second and inference sees 5 of them. A mode the camera does not offer fails the source with the modes it does; a size alone takes its highest rate, a rate alone the largest size that has it. From worker 4.36.0, `fps` and `targetResolution` apply to inference only and no longer choose a camera's mode: a camera source with either records at the camera's own size and rate, which takes more USB bandwidth, CPU and storage, unless `capture` says otherwise. Older workers ignore `capture`. Pipeline mode takes no cameras.
-
 ---
 description: Files, streams, URLs, and image groups
 icon: play
@@ -232,3 +222,13 @@ const results = await endpoint.loadFromGroup(['https://example.com/a.jpg', 'http
 * [Composable Pops](composable-pops.md) — chain models into a pipeline
 * [Visualization](visualization.md) — draw predictions on a canvas
 * [Depth and World Coordinates](../../platform/depth-and-world-coordinates/README.md) — depth maps, calibration, and meters
+
+## Camera capture mode
+
+A camera on the instance's machine is opened in the mode `capture` names, and records at it:
+
+```typescript
+await endpoint.process({ source: { url: 'v4l2:///dev/video0' }, capture: { width: 1920, height: 1080, fps: '30' }, fps: '5' })
+```
+
+Here the camera captures 1080p at 30 frames a second and inference sees 5 of them. A mode the camera does not offer fails the source with the modes it does; a size alone takes its highest rate, a rate alone the largest size that has it. From worker 4.36.0, `fps` and `targetResolution` apply to inference only and no longer choose a camera's mode: a camera source with either records at the camera's own size and rate, which takes more USB bandwidth, CPU and storage, unless `capture` says otherwise. Older workers ignore `capture`. Pipeline mode takes no cameras.
